@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenArm Cell · Chuyển động tay phải</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:#152c41;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1220px;margin:auto;padding:24px}
+header,.row,.controls,.legend,.metrics{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row,.metrics{justify-content:space-between}
+header{margin-bottom:18px}
+small,.muted,footer{color:#546979;font-size:13px}
+small{font-weight:750;letter-spacing:.1em}
+h1,h2,p{margin:0}
+h1{font-size:clamp(22px,3vw,31px);letter-spacing:-.04em}
+h2{font-size:18px}
+button,select{cursor:pointer;background:white;border:1px solid #ccd8df;font:inherit;color:inherit;border-radius:9px;padding:7px 12px}
+button:hover,select:hover{border-color:#007867;background:#f1fcfa}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #4481ea}
+#play{background:#16344a;color:white;min-width:84px}
+.panel,.card{border-radius:16px;background:white;border:1px solid #dfe6eb;padding:18px}
+.layout{display:grid;grid-template-columns:1fr 1.1fr;gap:16px}
+.layout>*{min-width:0}
+#camera{display:block;width:100%;aspect-ratio:1.6;object-fit:contain;background:#1c3144;border-radius:10px;margin:12px 0}
+#timeline{display:block;width:100%;accent-color:#00786e;margin:14px 0}
+.controls{gap:6px}
+.controls button,.controls select{padding:6px 10px}
+#time{margin-left:auto;font-family:monospace}
+#marks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+#marks button{font-size:13px;padding:4px}
+#marks img{width:100%;display:block;border-radius:6px;margin-bottom:4px}
+button[aria-pressed=true]{border-color:#00786e;box-shadow:0 0 0 1px #00786e;background:#edfbf7}
+.metrics{margin:16px 0}
+.metrics b{display:block;font:600 clamp(16px,2vw,23px) monospace}
+.legend{font-size:13px;gap:16px}
+i{display:inline-block;width:20px;vertical-align:middle;margin-right:5px;border-top:3px solid}
+.state{color:#00776b}.action{color:#b6510d}.gap{color:#6746bd}
+.action i{border-top-style:dashed}
+canvas{display:block;width:100%}
+#position{height:195px}#difference{height:130px}
+#position,#difference{cursor:crosshair;touch-action:pan-y}
+.section{margin:22px 0 12px}
+#channels{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.card{text-align:left;padding:13px;min-width:0}
+.card canvas{height:70px;margin:7px 0}
+.card .row{font:600 14px monospace}
+footer{margin:20px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}#channels{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:550px){main{padding:12px}.panel,.card{padding:10px}#time{margin-left:0}.metrics b{font-size:15px}.metrics{gap:4px}.legend{gap:8px}#channels{gap:8px}.card .row{font-size:12px}}
+</style>
+<main>
+<header><div><small>OPENARM CELL &nbsp; / &nbsp; EPISODE 00</small><h1>Chuyển động tay phải</h1></div><div id="task"></div></header>
+<div class="layout">
+<section class="panel">
+<div class="row"><h2>Camera trên cao</h2><strong id="frame"></strong></div>
+<img id="camera" alt="Ảnh mô phỏng tại frame đang chọn">
+<div class="controls">
+<button id="play">▶ Phát</button>
+<button id="prev" aria-label="Frame trước">−1</button><button id="next" aria-label="Frame sau">+1</button>
+<select id="speed" aria-label="Tốc độ phát"><option value=".25">0,25×</option><option value=".5">0,5×</option><option selected value="1">1×</option></select>
+<span id="time"></span></div>
+<input id="timeline" type="range" min="0" aria-label="Chọn frame">
+<div id="marks"></div>
+</section>
+<section class="panel">
+<div class="row"><select id="channel" aria-label="Kênh tay phải"></select>
+<div class="legend"><span class="state"><i></i>State</span><span class="action"><i></i>Action</span></div></div>
+<div class="metrics">
+<div>Quan sát<b class="state" id="state"></b></div>
+<div>Mục tiêu<b class="action" id="action"></b></div>
+<div>Độ lệch tuyệt đối<b class="gap" id="gap"></b></div>
+</div>
+<canvas id="position" aria-label="Vị trí quan sát và mục tiêu theo thời gian"></canvas>
+<div class="row"><strong class="gap">|Action − State|</strong><span class="muted" id="mean"></span></div>
+<canvas id="difference" aria-label="Độ lệch tuyệt đối theo thời gian"></canvas>
+<div class="row"><button id="peak"></button><span class="muted">Bấm vào biểu đồ để tua</span></div>
+</section>
+</div>
+<div class="row section"><h2>7 khớp và kẹp phải</h2><span class="muted">Chọn một kênh để xem chi tiết · Mỗi ô có thang dọc riêng</span></div>
+<div id="channels"></div>
+<footer>Giá trị theo đơn vị gốc của Cell. Độ lệch cùng frame không đo độ trễ. Ảnh xem trước 640 × 400 từ camera ceiling, đã thu nhỏ và nén WebP. Nguồn dữ liệu Enactic · OpenArm 2 Cell · Apache-2.0.</footer>
+</main>
+<script id="data" type="application/json">__EPISODE__</script>
+<script>
+const d=JSON.parse(document.getElementById('data').textContent);
+const $=id=>document.getElementById(id);
+const last=d.t.length-1, end=d.t[last], mid=Math.floor(last/2);
+const labels=d.state.map((_,i)=>i===7?'Kẹp phải':'Khớp '+(i+1));
+const gaps=d.state.map((line,k)=>line.map((s,i)=>Math.abs(d.action[k][i]-s)));
+const fmt=x=>x.toFixed(5).replace('.',',');
+const colors=['#00776b','#c45a12','#7049ce'];
+let frame=mid,channel=7,raf=null,origin=0;
+$('task').textContent=d.task+'  ·  '+d.t.length+' frame  ·  '+d.fps+' FPS';
+$('timeline').max=last;
+const src=i=>'data:image/webp;base64,'+d.images[i];
+const cards=labels.map((name,k)=>{
+  $('channel').add(new Option(name,k));
+  const b=document.createElement('button');
+  b.className='card';
+  b.innerHTML='<strong>'+name+'</strong><canvas></canvas><div class="row"><span class="state"></span><span class="action"></span></div>';
+  b.onclick=()=>choose(k);
+  $('channels').append(b);
+  return b;
+});
+const marks=[0,mid,last].map(i=>{
+  const b=document.createElement('button');
+  b.innerHTML='<img alt="" src="'+src(i)+'">Frame '+i;
+  b.onclick=()=>seek(i);
+  $('marks').append(b);
+  return [b,i];
+});
+
+// Cache the static axes and curves. Only the time cursor moves during playback.
+const plots=new Map();
+const left=54,right=14;
+function plot(canvas,series,mini=false){
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=window.devicePixelRatio||1;
+  const base=document.createElement('canvas');
+  base.width=canvas.width=Math.round(w*r);
+  base.height=canvas.height=Math.round(h*r);
+  const ctx=base.getContext('2d');
+  ctx.scale(r,r);
+  const offset=mini?2:left, width=w-offset-(mini?2:right);
+  const top=mini?4:12,bottom=h-(mini?4:26);
+  const values=series.flatMap(s=>s.line);
+  const lo=series.length===1?0:Math.min(...values),hi=Math.max(...values);
+  const x=t=>offset+width*t/end;
+  const y=v=>bottom-(bottom-top)*(v-lo)/(hi-lo||1);
+  if(!mini){
+    ctx.font='12px system-ui';ctx.fillStyle='#526879';ctx.strokeStyle='#dee6eb';
+    ctx.textAlign='right';
+    for(const v of [lo,(lo+hi)/2,hi]){
+      ctx.fillText(v.toFixed(3),offset-6,y(v)+4);
+      ctx.beginPath();ctx.moveTo(offset,y(v));ctx.lineTo(x(end),y(v));ctx.stroke();
+    }
+    ctx.textAlign='center';
+    for(let n=0;n<=4;n++)ctx.fillText((end*n/4).toFixed(1)+'s',x(end*n/4),h-6);
+  }
+  for(const {line,color} of series){
+    ctx.strokeStyle=colors[color];ctx.lineWidth=mini?1.6:2.3;
+    ctx.setLineDash(color===1?[6,4]:[]);
+    ctx.beginPath();
+    line.forEach((v,i)=>ctx.lineTo(x(d.t[i]),y(v)));
+    ctx.stroke();
+  }
+  plots.set(canvas,()=>{
+    const c=canvas.getContext('2d');
+    c.drawImage(base,0,0);c.save();c.scale(r,r);
+    const px=x(d.t[frame]);
+    c.fillStyle='#193955';c.fillRect(px-0.75,top,1.5,bottom-top);
+    if(!mini)for(const {line,color} of series){
+      c.fillStyle=colors[color];c.beginPath();c.arc(px,y(line[frame]),4,0,2*Math.PI);c.fill();
+    }
+    c.restore();
+  });
+}
+const pair=k=>[{line:d.state[k],color:0},{line:d.action[k],color:1}];
+function draw(){
+  $('timeline').value=frame;
+  $('frame').textContent='Frame '+frame+' / '+last;
+  $('time').textContent=d.t[frame].toFixed(3)+' / '+end.toFixed(3)+' s';
+  if($('camera').dataset.frame!==String(frame)){
+    $('camera').src=src(frame);$('camera').dataset.frame=frame;
+  }
+  $('state').textContent=fmt(d.state[channel][frame]);
+  $('action').textContent=fmt(d.action[channel][frame]);
+  $('gap').textContent=fmt(gaps[channel][frame]);
+  cards.forEach((card,k)=>{
+    card.querySelector('.state').textContent=fmt(d.state[k][frame]);
+    card.querySelector('.action').textContent=fmt(d.action[k][frame]);
+  });
+  for(const [b,i] of marks)b.setAttribute('aria-pressed',i===frame);
+  plots.forEach(render=>render());
+}
+function choose(k){
+  channel=k;$('channel').value=k;
+  cards.forEach((card,i)=>card.setAttribute('aria-pressed',i===k));
+  $('peak').textContent='Đến đỉnh lệch · F'+d.peak[k];
+  $('mean').textContent='MAE '+fmt(d.mae[k]);
+  plot($('position'),pair(k));
+  plot($('difference'),[{line:gaps[k],color:2}]);
+  draw();
+}
+function pause(){
+  cancelAnimationFrame(raf);raf=null;$('play').textContent='▶ Phát';
+}
+function seek(i){pause();frame=Math.max(0,Math.min(last,i));draw()}
+function tick(now){
+  const t=(now-origin)*Number($('speed').value)/1000;
+  const start=frame;
+  while(frame<last && d.t[frame+1]<=t)frame++;
+  if(frame!==start)draw();
+  if(frame===last)pause();else raf=requestAnimationFrame(tick);
+}
+function start(){
+  if(frame===last)seek(0);
+  origin=performance.now()-d.t[frame]*1000/Number($('speed').value);
+  $('play').textContent='Ⅱ Dừng';raf=requestAnimationFrame(tick);
+}
+$('play').onclick=()=>raf===null?start():pause();
+$('speed').onchange=()=>{if(raf!==null){pause();start()}};
+$('channel').onchange=e=>choose(Number(e.target.value));
+$('timeline').oninput=e=>seek(Number(e.target.value));
+$('prev').onclick=()=>seek(frame-1);
+$('next').onclick=()=>seek(frame+1);
+$('peak').onclick=()=>seek(d.peak[channel]);
+for(const id of ['position','difference']){
+  $(id).onclick=e=>{
+    const t=end*(e.offsetX-left)/(e.target.clientWidth-left-right);
+    seek(d.t.reduce((best,v,i)=>Math.abs(v-t)<Math.abs(d.t[best]-t)?i:best,0));
+  };
+}
+function layout(){
+  cards.forEach((b,k)=>plot(b.querySelector('canvas'),pair(k),true));
+  choose(channel);
+}
+window.addEventListener('resize',layout);
+layout();
+</script>
+</html>

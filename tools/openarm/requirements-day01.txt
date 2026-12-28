@@ -1,3 +1,7 @@
-# CPU dependencies for tools/openarm/day01.py (Python 3.12)
+# Ubuntu x86_64, CPython 3.12. Pin the CPU wheels to avoid CUDA dependencies.
 numpy==2.2.6
-pyarrow==20.0.0
+pyarrow==21.0.0
+lerobot[dataset]==0.7.1
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=7417d8c565f219d3455654cb431c6d892a3eb40246055e14d645422de13b9ea1
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=48ff40694812292f1f75cddb517f9eef224a2e8388798a0aa191e27bf159fc5d
+torchcodec @ https://download.pytorch.org/whl/cpu/torchcodec-0.9.1-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=a50568ce73b70395d113833fb07394c223f5546ef5d4fafe0fdcd91627fca270

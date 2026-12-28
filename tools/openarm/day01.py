@@ -36,7 +36,10 @@ def inspect(repo, episode, offline):
             url = f"https://huggingface.co/datasets/{repo}/resolve/main/{name}"
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
-        subprocess.run(["curl", "-fsSL", "--retry", "2", url, "-o", tmp], check=True)
+        subprocess.run([
+            "curl", "-fsSL", "--connect-timeout", "15", "--speed-limit", "1",
+            "--speed-time", "30", "--max-time", "300", "--retry", "2", url, "-o", tmp,
+        ], check=True)
         if name in sizes and tmp.stat().st_size != sizes[name]:
             raise ValueError(name)
         tmp.replace(path)
