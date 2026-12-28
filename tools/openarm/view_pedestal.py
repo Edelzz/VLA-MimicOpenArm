@@ -1,21 +1,28 @@
 """OpenArm V2 Pedestal, position control, simulation only."""
 
 import argparse
+import csv
+import math
 import sys
 import time
 from pathlib import Path
+from queue import SimpleQueue
 
 import mujoco
 
 XML = Path(sys.prefix) / "share/openarm_mujoco/v2/pedestal/pedestal.xml"
 
 
+def reset_home(model, data):
+    mujoco.mj_resetDataKeyframe(model, data, model.key("home").id)
+    mujoco.mj_forward(model, data)
+
+
 def load_home():
     model = mujoco.MjModel.from_xml_path(str(XML))
     data = mujoco.MjData(model)
+    reset_home(model, data)
     home = model.key("home").id
-    mujoco.mj_resetDataKeyframe(model, data, home)
-    mujoco.mj_forward(model, data)
     print(f"{XML}\nhome={home}, timestep={model.opt.timestep:g} s", flush=True)
     return model, data
 
@@ -38,19 +45,225 @@ def check_home(model, data):
     data.actuator("right_joint1_ctrl").ctrl[0] -= 0.1
     data.qvel[:] = 0.01
     data.time = 1.0
-    mujoco.mj_resetDataKeyframe(model, data, home.id)
-    mujoco.mj_forward(model, data)
+    reset_home(model, data)
     for field in ("qpos", "ctrl", "qvel", "time"):
         np.testing.assert_array_equal(getattr(data, field), getattr(home, field))
     print("PASS home: qpos, ctrl, qvel, time")
 
 
+def check_j1(model, data):
+    joint = model.joint("openarm_right_joint1")
+    actuator = model.actuator("right_joint1_ctrl")
+    if (actuator.trntype[0] != mujoco.mjtTrn.mjTRN_JOINT
+            or actuator.trnid[0] != joint.id):
+        raise ValueError("Unexpected J1 transmission")
+    q = joint.qposadr[0]
+    u = actuator.id
+    low, high = actuator.ctrlrange
+    print(f"{joint.name}: id={joint.id}, qpos[{q}]")
+    print(f"{actuator.name}: id={u}, ctrl[{u}], range=[{low:g}, {high:g}] rad "
+          f"([{math.degrees(low):.2f}, {math.degrees(high):.2f}] deg)")
+
+    def angle(value):
+        return f"{value:+.7f} rad ({math.degrees(value):+.5f} deg)"
+
+    initial = data.qpos[q]
+    target = min(high, max(low, data.ctrl[u] + math.radians(5)))
+    data.ctrl[u] = target
+    for steps in (0, 10, 40, 50, 150, 250, 500):
+        if steps:
+            mujoco.mj_step(model, data, nstep=steps)
+        measured = data.qpos[q]
+        print(f"{data.time:.3f}s  target={angle(target)}  "
+              f"qpos={angle(measured)}  error={angle(target - measured)}")
+
+    expected = model.key("home").ctrl.copy()
+    expected[u] = target
+    if not (data.ctrl == expected).all():
+        raise RuntimeError("Unexpected actuator command")
+    if not abs(target - measured) < abs(target - initial):
+        raise RuntimeError("J1 did not approach its target")
+
+
+def grip_target(model, grip):
+    """Convert normalized opening to a right finger position target in radians."""
+    if not 0 <= grip <= 1:
+        raise ValueError("grip must be in [0, 1]")
+    low, high = model.actuator("right_finger1_ctrl").ctrlrange
+    opened, closed = model.joint("openarm_right_finger_joint1").range
+    return min(high, max(low, closed + grip * (opened - closed)))
+
+
+def finger_gap_mm(model, data):
+    inner = model.geom("finger_inner_right_collision_00").id
+    outer = model.geom("finger_outer_right_collision_00").id
+    return 1000 * mujoco.mj_geomDistance(model, data, inner, outer, 1.0, None)
+
+
+class ArmKeys:
+    """Only the physics thread consumes keyboard events and changes controls."""
+
+    def __init__(self, model):
+        self.model = model
+        self.keys = SimpleQueue()
+        self.selected = 1
+        self.targets = model.key("home").ctrl.copy()
+        self.report_at = None
+
+        self.gripper = model.actuator("right_finger1_ctrl").id
+        self.grip_report_at = None
+
+    def report_grip(self, data):
+        q1 = data.joint("openarm_right_finger_joint1").qpos[0]
+        q2 = data.joint("openarm_right_finger_joint2").qpos[0]
+        mujoco.mj_forward(self.model, data)
+        print(f"t={data.time:.3f}s right_finger1_ctrl={self.targets[self.gripper]:+.6f} rad "
+              f"qpos=({q1:+.6f}, {q2:+.6f}) rad gap={finger_gap_mm(self.model, data):.3f} mm",
+              flush=True)
+
+    def update(self, data):
+        while not self.keys.empty():
+            key = self.keys.get()
+            if ord("1") <= key <= ord("7"):
+                self.selected = key - ord("0")
+                self.report_at = None
+            elif key == ord("0"):
+                reset_home(self.model, data)
+                self.targets[:] = data.ctrl
+                self.report_at = None
+                self.grip_report_at = None
+                print("Reset home", flush=True)
+                self.report_grip(data)
+            elif key in (ord("O"), ord("C")):
+                grip = 1 if key == ord("O") else 0
+                self.targets[self.gripper] = grip_target(self.model, grip)
+                self.grip_report_at = data.time + 1.0
+                print(f"grip={grip}", flush=True)
+                self.report_grip(data)
+                continue
+            elif key in (ord("="), ord("-")):
+                motor = self.model.actuator(f"right_joint{self.selected}_ctrl")
+                low, high = motor.ctrlrange
+                delta = math.radians(2 if key == ord("=") else -2)
+                u = motor.id
+                self.targets[u] = min(high, max(low, self.targets[u] + delta))
+                self.report_at = data.time + 0.5
+            else:
+                continue
+            self.report(data)
+
+        # Keep all uncommanded actuators, including the left arm, at home.
+        data.ctrl[:] = self.targets
+        if self.grip_report_at is not None and data.time >= self.grip_report_at - 1e-10:
+            self.report_grip(data)
+            self.grip_report_at = None
+        if self.report_at is not None and data.time >= self.report_at:
+            self.report(data)
+            self.report_at = None
+
+    def report(self, data):
+        j = self.selected
+        u = self.model.actuator(f"right_joint{j}_ctrl").id
+        q = data.joint(f"openarm_right_joint{j}").qpos[0]
+        print(f"t={data.time:.3f}s J{j}  ctrl={math.degrees(self.targets[u]):+.2f}°  "
+              f"qpos={math.degrees(q):+.2f}°", flush=True)
+
+
+def verify_reset(arm, data):
+    import numpy as np
+
+    arm.keys.put(ord("0"))
+    arm.update(data)
+    home = arm.model.key("home")
+    for field in ("qpos", "ctrl", "qvel", "time"):
+        np.testing.assert_array_equal(getattr(data, field), getattr(home, field))
+
+
+def check_grip(model, data, rows=None):
+    import numpy as np
+
+    arm = ArmKeys(model)
+    home = model.key("home")
+    for key, grip in (("O", 1), ("C", 0), ("O", 1)):
+        arm.keys.put(ord(key))
+        arm.update(data)
+        expected = home.ctrl.copy()
+        expected[arm.gripper] = -0.7854 * grip
+        np.testing.assert_allclose(data.ctrl, expected, atol=1e-6)
+        mujoco.mj_step(model, data, nstep=round(1 / model.opt.timestep))
+        arm.update(data)
+        gap = finger_gap_mm(model, data)
+        if not (gap > 100 if grip else abs(gap) < 1):
+            raise RuntimeError(f"Unexpected gap after {key}: {gap} mm")
+
+        if rows is not None:
+            for finger in (1, 2):
+                name = f"openarm_right_finger_joint{finger}"
+                rows.append(("gripper", key, data.time, name, data.ctrl[arm.gripper],
+                             data.joint(name).qpos[0], gap))
+
+    verify_reset(arm, data)
+    print("PASS right gripper: open, close, reopen, reset")
+
+
+def check_controls(model, data):
+    """Exercise the Viewer key handler with independent trials from home."""
+    import numpy as np
+
+    arm = ArmKeys(model)
+    home = model.key("home")
+    rows = []
+    for j in range(1, 8):
+        name = f"openarm_right_joint{j}"
+        u = model.actuator(f"right_joint{j}_ctrl").id
+        for key, sign in (("=", 1), ("-", -1)):
+            initial = data.joint(name).qpos[0]
+            arm.keys.put(ord(str(j)))
+            arm.keys.put(ord(key))
+            arm.update(data)
+            expected = home.ctrl.copy()
+            expected[u] += math.radians(2 * sign)
+            np.testing.assert_allclose(data.ctrl, expected, rtol=0, atol=1e-12)
+            for seconds in (0.1, 0.4):
+                mujoco.mj_step(model, data, nstep=round(seconds / model.opt.timestep))
+                measured = data.joint(name).qpos[0]
+                rows.append((f"J{j}{key}", key, data.time, name, data.ctrl[u], measured, None))
+            if not sign * (measured - initial) > 0:
+                raise RuntimeError(f"{name} moved in the wrong direction for {key}")
+            verify_reset(arm, data)
+
+    check_grip(model, data, rows)
+    path = Path(__file__).resolve().parents[2] / "results/day04/controls.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("trial", "key", "sim_time_s", "joint", "target_rad", "qpos_rad", "gap_mm"))
+        for trial, key, t, name, target, q, gap in rows:
+            writer.writerow((trial, key, f"{t:.3f}", name, f"{target:.8f}", f"{q:.8f}",
+                             "" if gap is None else f"{gap:.3f}"))
+    print(f"PASS J1-J7 +/-2 deg, gripper and resets: {path}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--headless", action="store_true", help="Run 100 physics steps without a window")
-    parser.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check-controls", action="store_true", help="Test controls and save CSV")
+    modes.add_argument("--check-grip", action="store_true", help="Test right gripper and reset")
+    modes.add_argument("--keyboard", action="store_true", help="Control right J1-J7 in Viewer")
+    modes.add_argument("--check-j1", action="store_true", help="Measure right J1 response from home")
+    modes.add_argument("--headless", action="store_true", help="Run 100 physics steps without a window")
+    modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
     model, data = load_home()
+    if args.check_controls:
+        check_controls(model, data)
+        return
+    if args.check_grip:
+        check_grip(model, data)
+        return
+    if args.check_j1:
+        check_j1(model, data)
+        return
     if args.check_home:
         check_home(model, data)
         return
@@ -61,9 +274,16 @@ def main():
 
     import mujoco.viewer as viewer
 
-    with viewer.launch_passive(model, data) as window:
+    arm = ArmKeys(model) if args.keyboard else None
+    if arm:
+        print("Viewer | 1–7 chọn J1–J7 (mặc định J1) | = tăng 2° | - giảm 2° | O mở | C đóng | 0 reset home",
+              flush=True)
+    callback = arm.keys.put if arm else None
+    with viewer.launch_passive(model, data, key_callback=callback) as window:
         while window.is_running():
             start = time.monotonic()
+            if arm:
+                arm.update(data)
             mujoco.mj_step(model, data)
             window.sync()
             time.sleep(max(0, model.opt.timestep - (time.monotonic() - start)))

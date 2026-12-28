@@ -1,12 +1,26 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 28/12/2026
 
+**Day 04 · Hoàn thành 4/4 bước điều khiển mô phỏng** · [Log 34 mẫu](../../results/day04/controls.csv) · [Phương pháp và kết quả](REPORT.md#điều-khiển-từng-khớp-phải)
+
+- Chạy từ gốc dự án với `.venv/bin/python tools/openarm/view_pedestal.py --keyboard`. Nhất xác nhận các phím hoạt động trên Ubuntu. Viewer thoát mã 0.
+
+| Phím | Tác dụng |
+|---|---|
+| 1–7 | Chọn J1–J7 tay phải |
+| `=` / `-` | Tăng / giảm mục tiêu 2° trong giới hạn actuator |
+| O / C | Mở / đóng kẹp phải |
+| 0 | Reset toàn robot về home |
+
+- Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-controls` để tái tạo CSV. Kiểm thử headless qua bộ xử lý phím đạt 14/14 lượt đúng dấu thay đổi qpos sau 0,5 s. Các lệnh còn lại giữ giá trị home. Kẹp mở → đóng → mở đạt 139,099 → 0,102 → 139,099 mm. Cả 15 lần reset khôi phục đúng qpos, ctrl, qvel và thời gian.
+- Các chế độ `--check-home`, `--headless`, `--check-j1`, `--check-grip` đều chạy thành công. `.venv/bin/python -m unittest discover -s tests` đạt 8/8 kiểm thử có sẵn.
+- Cảnh báo prefix rỗng của XML vẫn xuất hiện khi nạp. Chưa thấy lỗi chặn mô phỏng. Góc đo có thể lệch mục tiêu dưới tải. Chưa thử gắp vật, D415, FK hoặc nhận HandCommand. Chờ yêu cầu Day 05.
+
 **Day 03 · Hoàn thành 4/4 bước mô phỏng** · Dùng lại Python 3.12.3 trong `.venv`. Cài lại bằng `.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0`. Đã import cả hai gói và xác nhận phiên bản. `.venv/bin/python -m pip check` không báo lỗi.
 
 - `.venv/bin/python tools/openarm/view_pedestal.py --headless` nạp `.venv/share/openarm_mujoco/v2/pedestal/pedestal.xml` (position.xml), khởi tạo home ID 0, chạy 100 bước × 0,001 s = 0,1 s.
 - `.venv/bin/python tools/openarm/view_pedestal.py` đã khởi chạy ngoài sandbox vì sandbox không mở được :0. Render riêng thành công RGB 320×240. Nhất xác nhận thấy robot hai tay. Viewer thoát mã 0. MuJoCo cảnh báo prefix rỗng khi lưu model, chưa xuất XML.
 - `.venv/bin/python tools/openarm/view_pedestal.py --check-home` đạt. Tay phải qpos 9–17, ctrl 8–15, hai ngón dùng chung một actuator qua ràng buộc joint. Reset bằng API khôi phục qpos, ctrl, qvel và time của cả model đúng keyframe home. Đã chạy lại cả hai chế độ kiểm thử và 8/8 unit test hiện có đều đạt. Xem [bảng giới hạn](REPORT.md#kiểm-chứng-openarm-v2-pedestal).
 - Đã chọn ba kết quả cho Git gồm CSV thống kê Cell, hình retargeting giả lập và [ảnh home](../../results/day03/pedestal-home.png) render bằng MuJoCo EGL 960×720. Dataset và cache vẫn ở máy.
-- Day 04 dự kiến kiểm tra chuyển động từng khớp và chiều đóng mở kẹp. Chưa chạy. D415 ngoài phạm vi mô phỏng này.
 
 **Day 02 hoàn thành 6/6 bước** · [Phương pháp và kết quả](REPORT.md#2-lựa-chọn-phương-pháp-thu-trình-diễn) · [Giao diện và ví dụ hai chiều](CONTRACT.md)
 

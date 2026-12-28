@@ -4,10 +4,12 @@
 !/results/day01/
 !/results/day02/
 !/results/day03/
+!/results/day04/
 /results/day*/*
 !/results/day01/episode-0-stats.csv
 !/results/day02/retargeting-3d.png
 !/results/day03/pedestal-home.png
+!/results/day04/controls.csv
 __pycache__/
 
 # Local datasets and Hugging Face cache

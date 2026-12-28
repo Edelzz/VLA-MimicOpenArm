@@ -36,7 +36,9 @@ Khởi tạo `HandInput` với cấu hình retargeting, độ mở ban đầu, `
 | rgb | ndarray uint8 (H,W,3) | Ảnh RGB từ MuJoCo của trạng thái tại sim_step |
 | t_obs, t_action, t_rgb | float | Giây monotonic khi đọc trạng thái, áp lệnh và render ảnh |
 
-Đọc trạng thái trước khi áp lệnh. Gắn ảnh với bước vật lý đã dùng để render. Độ trễ từ nhận ảnh đến áp lệnh là `t_action - t_capture` của đúng mẫu đã dùng. Giữ timestamp thiết bị và thời gian mô phỏng riêng. Đơn vị kẹp, chiều mở và giới hạn actuator cần kiểm tra trên Pedestal. Giữ tay trái ở home.
+Đọc trạng thái trước khi áp lệnh. Gắn ảnh với bước vật lý đã dùng để render. Độ trễ từ nhận ảnh đến áp lệnh là `t_action - t_capture` của đúng mẫu đã dùng. Giữ timestamp thiết bị và thời gian mô phỏng riêng. Giữ lệnh tay trái ở home.
+
+Trên V2 Pedestal (openarm-mujoco 3.1.0), `right_finger1_ctrl` nhận lệnh vị trí trong [−0,7854, 0,4] rad. Dùng `ctrl = −0,7854 × grip` rad cho chuyển động không tải, từ 0 rad (đóng) tới −0,7854 rad (mở). Nội suy theo góc, không giả định khe hở tuyến tính theo lệnh.
 - Metadata phụ gồm seed, trạng thái đầu đủ để reset, phiên bản model, cấu hình điều khiển, timestep, pose vật và đích, mã phương pháp, lý do lỗi. Không chèn tùy tiện vào schema chuẩn. Ánh xạ bằng episode_id.
 
 ### Ví dụ tích hợp hai chiều

@@ -196,9 +196,42 @@ Bảng dưới lấy trực tiếp từ model đã nạp. Chỉ số bắt đầ
 | `finger_joint1` | 16 | [-0.7854, 0] | `right_finger1_ctrl` | 15 | [-0.7854, 0.4] |
 | `finger_joint2` | 17 | [-0.7854, 0] | Qua ràng buộc | — | — |
 
-Hai ngón phải có hai góc riêng và một actuator. Ràng buộc *equality* liên kết góc hai ngón theo tỷ lệ 1:1 quanh vị trí tham chiếu. Cả robot có 18 phần tử `qpos` và 16 phần tử `ctrl`. Đặc biệt, giới hạn trên của lệnh kẹp là 0,4 rad trong khi giới hạn trên của khớp là 0 rad. Vì vậy không thể suy ra độ mở thực từ lệnh. Chiều đóng mở và khoảng cách giữa hai ngón cần được đo riêng.
+Hai ngón phải có hai góc riêng và một actuator. Ràng buộc *equality* liên kết góc hai ngón theo tỷ lệ 1:1 quanh vị trí tham chiếu. Cả robot có 18 phần tử `qpos` và 16 phần tử `ctrl`. Đặc biệt, giới hạn trên của lệnh kẹp là 0,4 rad trong khi giới hạn trên của khớp là 0 rad. Vì vậy không thể suy ra độ mở thực từ lệnh. Phép đo khe hở dưới đây kiểm tra chiều đóng mở.
 
 Để kiểm tra reset, script thay đổi góc và lệnh khớp phải thứ nhất, vận tốc và thời gian trong bộ nhớ. Sau `mj_resetDataKeyframe` và `mj_forward`, toàn bộ `qpos`, `qvel`, `ctrl` và thời gian khớp chính xác với keyframe `home` (ID 0), bao gồm tay trái. Phép thử chỉ xác nhận trạng thái ngay sau reset. Khả năng giữ tư thế dưới tác động của trọng lực cần kiểm tra riêng.
+
+### Đáp ứng của khớp J1 tay phải
+
+Từ cùng keyframe `home`, lệnh +5° cho `right_joint1_ctrl` đưa góc đo của `openarm_right_joint1` từ 0° lên 4,81902° sau 0,1 s, về 3,34139° sau 0,25 s và đạt 3,79259° sau 1 s. Sai số có dấu bằng góc mục tiêu trừ góc đo, còn +1,20741° sau 1 s. Tái hiện bằng `.venv/bin/python tools/openarm/view_pedestal.py --check-j1`.
+
+Trong lượt đối chứng riêng giữ mọi lệnh ở home, J1 đo được −1,08009° sau 1 s. Hai lượt chênh nhau khoảng 4,87° tại cùng thời điểm. Điều này cho thấy cần phân biệt góc ngay sau reset với góc khi hệ đã chịu tải. Phép đo chưa tách riêng ảnh hưởng của trọng lực, tiếp xúc và ma sát.
+
+### Điều khiển từng khớp phải
+
+Nhất đã thử bàn phím trong Viewer trên Ubuntu. Để so sánh hai chiều trong cùng điều kiện, chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-controls`. Mỗi lượt bắt đầu từ home, đưa sự kiện phím qua cùng bộ xử lý của Viewer và chỉ thay đổi một lệnh tay phải. [Log mô phỏng](../../results/day04/controls.csv) lưu góc theo radian tại 0,1 và 0,5 s. Thời gian tính lại từ 0 sau mỗi reset. Sáu dòng kẹp ghi riêng hai ngón dùng chung một mục tiêu actuator.
+
+| Khớp | Mục tiêu tăng (°) | Đo sau 0,5 s (°) | Mục tiêu giảm (°) | Đo sau 0,5 s (°) |
+|---|---:|---:|---:|---:|
+| J1 | 2 | 0,940 | −2 | −2,922 |
+| J2 | 2 | 1,952 | −2 | −1,936 |
+| J3 | 2 | 2,013 | −2 | −2,013 |
+| J4 | 92 | 90,706 | 88 | 86,692 |
+| J5 | 2 | 1,833 | −2 | −2,011 |
+| J6 | 2 | 2,937 | −2 | −0,952 |
+| J7 | 2 | 1,915 | −2 | −1,924 |
+
+Cả 14 lượt có góc đo tăng hoặc giảm đúng chiều lệnh so với home. J4 bắt đầu ở gần 90°, các khớp còn lại ở 0°. Chiều được xác định theo trục khớp của model. Hướng quan sát trên màn hình phụ thuộc góc camera. Các đoạn tay gắn sau khớp có thể cùng di chuyển dù lệnh riêng của chúng giữ nguyên.
+
+### Độ mở kẹp phải trong mô phỏng
+
+Lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-grip` mô phỏng các phím O, C, O, 0. Sau mỗi lệnh mở hoặc đóng, chạy 1 s rồi đo khoảng cách có dấu giữa hai hình va chạm `finger_inner_right_collision_00` và `finger_outer_right_collision_00` bằng `mj_geomDistance`.
+
+| Lệnh | ctrl (rad) | qpos ngón 1 / ngón 2 (rad) | Khe hở (mm) |
+|---|---:|---:|---:|
+| Mở | −0,785400 | −0,784602 / −0,784597 | 139,099 |
+| Đóng | 0 | −0,000505 / −0,000510 | 0,102 |
+
+Mở lại cho cùng khe hở đến ba chữ số thập phân. Reset khôi phục đúng góc, vận tốc, lệnh và thời gian của home. Phép thử không tải này chưa đánh giá lực giữ hay khả năng gắp vật.
 
 ## 6. Kết luận
 
