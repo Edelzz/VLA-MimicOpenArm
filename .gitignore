@@ -6,3 +6,6 @@ __pycache__/
 /data/
 /datasets/
 /.cache/huggingface/
+
+# MuJoCo runtime warnings
+/MUJOCO_LOG.TXT

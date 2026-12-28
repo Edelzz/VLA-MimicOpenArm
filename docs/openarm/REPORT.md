@@ -16,7 +16,7 @@ Hệ thống dự kiến điều khiển tay phải và kẹp của OpenArm 2.0 
 
 ### 2.1. Tiêu chí và ba hướng tiếp cận
 
-Câu hỏi thực nghiệm là liệu một người có thể dùng D415 điều khiển kẹp phải của OpenArm 2.0 Pedestal để gắp hộp trong MuJoCo, đồng thời thu được lệnh robot có thể phát lại. Không dùng tay máy dẫn (*leader arm*). Ba hướng dưới đây được so sánh theo nguồn tạo lệnh, thiết bị, khả năng chạy trên CPU và giá trị của dữ liệu thu được. Mức khả thi là đánh giá kỹ thuật cho bốn tuần, chưa có phép đo D415 hay thử nghiệm Pedestal.
+Câu hỏi thực nghiệm là liệu một người có thể dùng D415 điều khiển kẹp phải của OpenArm 2.0 Pedestal để gắp hộp trong MuJoCo, đồng thời thu được lệnh robot có thể phát lại. Không dùng tay máy dẫn (*leader arm*). Ba hướng dưới đây được so sánh theo nguồn tạo lệnh, thiết bị, khả năng chạy trên CPU và giá trị của dữ liệu thu được. Mức khả thi là đánh giá kỹ thuật cho bốn tuần, chưa có phép đo D415 hay thử nghiệm bám tay trên Pedestal.
 
 | Hướng | Đầu vào → đầu ra | Lợi thế | Chi phí và rủi ro | Khả thi |
 |---|---|---|---|---|
@@ -173,6 +173,28 @@ Trong bài toán học bắt chước hành vi (*behavior cloning*) một bướ
 Một mẫu đơn lẻ chưa đủ để suy ra độ trễ, lực kẹp hoặc lỗi động học nghịch. Ba ảnh cũng chưa chứng minh vật đã nằm ổn định trong đích suốt hai giây theo tiêu chí dự kiến. Chưa thể suy rộng kết quả của một lượt cho cả 30 lượt hoặc đánh giá khả năng làm theo ngôn ngữ từ một nhiệm vụ duy nhất.
 
 Mẫu Cell ghi hai tay điều khiển qua VR. Dự án dùng Pedestal, chỉ điều khiển tay phải và kẹp, giữ tay trái ở home. Phải đối chiếu tên, hệ trục, giới hạn và đơn vị trên model Pedestal trước khi ánh xạ. Metadata mẫu chưa xác định đơn vị từng kênh hay chiều mở kẹp. Không coi kênh 7 là grip chuẩn hóa 0–1 và không phát trực tiếp action Cell lên Pedestal.
+
+### Kiểm chứng OpenArm V2 Pedestal
+
+Model `v2/pedestal/pedestal.xml` của [Enactic](https://github.com/enactic/openarm_mujoco) dùng bộ điều khiển vị trí trong `position.xml`. Viewer hiển thị robot hai tay. Phép thử độc lập chạy 100 bước vật lý với bước thời gian 1 ms, tương ứng 0,1 s mô phỏng. Thời gian này không đo tốc độ hiển thị.
+
+Bảng dưới lấy trực tiếp từ model đã nạp. Chỉ số bắt đầu từ 0. Tên joint có tiền tố `openarm_right_`. Với các khớp quay này, `qpos` là góc hiện tại và `ctrl` là đầu vào của bộ điều khiển vị trí. Khi viết code, tra tên rồi lấy địa chỉ `qposadr` và ID actuator.
+
+| Joint | qpos | Giới hạn khớp (rad) | Actuator | ctrl | Giới hạn lệnh (rad) |
+|---|---:|---|---|---:|---|
+| `joint1` | 9 | [-1.3963, 3.4907] | `right_joint1_ctrl` | 8 | [-1.39626, 3.49066] |
+| `joint2` | 10 | [-0.17453, 3.3161] | `right_joint2_ctrl` | 9 | [-0.174533, 3.31613] |
+| `joint3` | 11 | [-1.5708, 1.5708] | `right_joint3_ctrl` | 10 | [-1.5708, 1.5708] |
+| `joint4` | 12 | [0, 2.4435] | `right_joint4_ctrl` | 11 | [0, 2.44346] |
+| `joint5` | 13 | [-1.5708, 1.5708] | `right_joint5_ctrl` | 12 | [-1.5708, 1.5708] |
+| `joint6` | 14 | [-0.7854, 0.7854] | `right_joint6_ctrl` | 13 | [-0.785398, 0.785398] |
+| `joint7` | 15 | [-1.5708, 1.5708] | `right_joint7_ctrl` | 14 | [-1.5708, 1.5708] |
+| `finger_joint1` | 16 | [-0.7854, 0] | `right_finger1_ctrl` | 15 | [-0.7854, 0.4] |
+| `finger_joint2` | 17 | [-0.7854, 0] | Qua ràng buộc | — | — |
+
+Hai ngón phải có hai góc riêng và một actuator. Ràng buộc *equality* liên kết góc hai ngón theo tỷ lệ 1:1 quanh vị trí tham chiếu. Cả robot có 18 phần tử `qpos` và 16 phần tử `ctrl`. Đặc biệt, giới hạn trên của lệnh kẹp là 0,4 rad trong khi giới hạn trên của khớp là 0 rad. Vì vậy không thể suy ra độ mở thực từ lệnh. Chiều đóng mở và khoảng cách giữa hai ngón cần được đo riêng.
+
+Để kiểm tra reset, script thay đổi góc và lệnh khớp phải thứ nhất, vận tốc và thời gian trong bộ nhớ. Sau `mj_resetDataKeyframe` và `mj_forward`, toàn bộ `qpos`, `qvel`, `ctrl` và thời gian khớp chính xác với keyframe `home` (ID 0), bao gồm tay trái. Phép thử chỉ xác nhận trạng thái ngay sau reset. Khả năng giữ tư thế dưới tác động của trọng lực cần kiểm tra riêng.
 
 ## 6. Kết luận
 

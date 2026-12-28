@@ -1,11 +1,18 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 28/12/2026
 
+**Day 03 · Hoàn thành 4/4 bước mô phỏng** · Dùng lại Python 3.12.3 trong `.venv`. Cài lại bằng `.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0`. Đã import cả hai gói và xác nhận phiên bản. `.venv/bin/python -m pip check` không báo lỗi.
+
+- `.venv/bin/python tools/openarm/view_pedestal.py --headless` nạp `.venv/share/openarm_mujoco/v2/pedestal/pedestal.xml` (position.xml), khởi tạo home ID 0, chạy 100 bước × 0,001 s = 0,1 s.
+- `.venv/bin/python tools/openarm/view_pedestal.py` đã khởi chạy ngoài sandbox vì sandbox không mở được :0. Render riêng thành công RGB 320×240. Nhất xác nhận thấy robot hai tay. Viewer thoát mã 0. MuJoCo cảnh báo prefix rỗng khi lưu model, chưa xuất XML.
+- `.venv/bin/python tools/openarm/view_pedestal.py --check-home` đạt. Tay phải qpos 9–17, ctrl 8–15, hai ngón dùng chung một actuator qua ràng buộc joint. Reset bằng API khôi phục qpos, ctrl, qvel và time của cả model đúng keyframe home. Đã chạy lại cả hai chế độ kiểm thử và 8/8 unit test hiện có đều đạt. Xem [bảng giới hạn](REPORT.md#kiểm-chứng-openarm-v2-pedestal).
+- Day 04 dự kiến kiểm tra chuyển động từng khớp và chiều đóng mở kẹp. Chưa chạy. D415 ngoài phạm vi mô phỏng này.
+
 **Day 02 hoàn thành 6/6 bước** · [Phương pháp và kết quả](REPORT.md#2-lựa-chọn-phương-pháp-thu-trình-diễn) · [Giao diện và ví dụ hai chiều](CONTRACT.md)
 
 - Chọn Live Shadowing với XYZ tương đối, hướng gắp cố định và chụm ngón. MediaPipe + depth và AprilTag cần được so sánh bằng phép đo thực tế.
 - Chạy `.venv/bin/python tools/openarm/retargeting.py` và `.venv/bin/python -m unittest discover -s tests -v`. Đã chạy lại, đạt 8/8. Hình `results/day02/retargeting-3d.png` có 25/81 mẫu bị giới hạn X. Lệnh tạo hình nằm trong phụ lục báo cáo.
 - Ma trận, vùng làm việc và ngưỡng 0,2 s, 0,7 chỉ dùng để thử. Chưa đo D415, chạy MuJoCo, IK hoặc thu demo chính thức. A/B là vai trò mô-đun trong dự án cá nhân.
-- Day 03 cần kiểm tra RGB/depth, căn ảnh, đo FPS và pixel thiếu độ sâu. Nạp model V2 Pedestal chính thức, kiểm tra tên khớp, actuator, giới hạn, đơn vị kẹp, reset và xác nhận tay trái ở home. Chờ Nhất yêu cầu triển khai.
+- Kiểm tra RGB/depth, căn ảnh, đo FPS và pixel thiếu độ sâu của D415 được hoãn theo phạm vi Day 03 chỉ mô phỏng.
 
 **Day 01 hoàn thành 6/6 bước** · Đọc và đối chiếu episode 0 của OpenArm Cell trên CPU. Xem [báo cáo và bảng ánh xạ](REPORT.md), [hướng dẫn tiếng Việt](../../README.md) hoặc [English](../../README.en.md).
 
