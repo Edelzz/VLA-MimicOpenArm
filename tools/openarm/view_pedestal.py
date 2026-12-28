@@ -244,9 +244,112 @@ def check_controls(model, data):
     print(f"PASS J1-J7 +/-2 deg, gripper and resets: {path}")
 
 
+def check_fk(model, data):
+    """Compare the named control site and fingertip geom origins in world metres."""
+    import numpy as np
+
+    site = "right_ee_control_point"
+    tips = ("finger_inner_right_collision_00", "finger_outer_right_collision_00")
+    joints = [f"openarm_right_joint{i}" for i in range(1, 8)]
+
+    def sample(label):
+        # Refresh derived world coordinates after integration, without advancing time.
+        mujoco.mj_forward(model, data)
+        xyz = data.site(site).xpos.copy()
+        midpoint = (data.geom(tips[0]).xpos + data.geom(tips[1]).xpos) / 2
+        q = np.array([data.joint(name).qpos[0] for name in joints])
+        print(f"{label} t={data.time:.3f}s  J1={math.degrees(q[0]):+.5f} deg")
+        print("  qpos J1-J7 (rad):", q.round(7))
+        print("  site (m):", xyz.round(7), " tip midpoint (m):", midpoint.round(7))
+        return xyz, midpoint
+
+    print(f"World XYZ (m): {site}, id={model.site(site).id}")
+    start, tip = sample("home")
+    print("home tip minus site (m):", (tip - start).round(7))
+    steps = round(0.5 / model.opt.timestep)
+    mujoco.mj_step(model, data, nstep=steps)
+    baseline, _ = sample("unchanged control")
+
+    reset_home(model, data)
+    np.testing.assert_allclose(data.site(site).xpos, start, atol=1e-10, rtol=0)
+    arm = ArmKeys(model)
+    arm.keys.put(ord("1"))
+    arm.keys.put(ord("="))
+    arm.update(data)
+    expected = model.key("home").ctrl.copy()
+    expected[model.actuator("right_joint1_ctrl").id] += math.radians(2)
+    np.testing.assert_allclose(data.ctrl, expected, atol=1e-12, rtol=0)
+    mujoco.mj_step(model, data, nstep=steps)
+    end, end_tip = sample("J1 target +2 deg")
+    for label, delta in (("site vs home", end - start), ("site vs baseline", end - baseline),
+                         ("tip midpoint vs home", end_tip - tip)):
+        print(f"{label}: delta XYZ (m)={delta.round(7)}, norm={np.linalg.norm(delta)*1000:.3f} mm")
+
+
+def check_hand(model, data):
+    """Verify synthetic camera commands at the home site, without IK or stepping."""
+    import numpy as np
+
+    if __package__:
+        from .interfaces import HandCommand, HandInput
+        from .retargeting import synthetic_config
+    else:
+        from interfaces import HandCommand, HandInput
+        from retargeting import synthetic_config
+
+    site = data.site("right_ee_control_point")
+    home = site.xpos.copy()
+    config = synthetic_config()
+    config["gripper_reference_m"] = home
+    # Test-only clearance for the 8 cm lift, not a measured reach limit.
+    config["workspace_max_m"][2] = home[2] + 0.10
+    print("SYNTHETIC | world XYZ (m) | no IK | home site:", home.round(7))
+    reference = HandCommand(1.00, (0., 0., 0.50), 0., True, 1., "synthetic")
+    lifted = HandCommand(1.05, (0., -0.08, 0.50), 0.8, True, 1., "synthetic")
+    lost = HandCommand(1.10, None, None, False, 0., "synthetic")
+    stale = HandCommand(1.10, (0., 0.05, 0.50), 0., True, 1., "synthetic")
+
+    for scale, dz in ((0.5, 0.04), (1.0, 0.08)):
+        expected = home + [0., 0., dz]
+        for reason, invalid, now in (("lost", lost, 1.11), ("stale", stale, 1.40)):
+            # Start fresh so neither failure case can mask the other.
+            stream = HandInput(initial_grip=0., max_age_s=0.2, min_confidence=0.7,
+                               scale=scale, **config)
+            first = stream.update(reference, now_s=1.01)
+            np.testing.assert_array_equal(first.xyz_robot_m, home)
+            target = stream.update(lifted, now_s=1.06)
+            np.testing.assert_allclose(target.xyz_robot_m, expected, rtol=0, atol=1e-10)
+            if target.limited_axes or target.grip != lifted.grip or stream.holding:
+                raise AssertionError("Invalid lift target")
+            if reason == "lost":
+                mujoco.mj_forward(model, data)
+                print(f"scale={scale} grip={target.grip}")
+                print("  Retargeting target XYZ (m):", target.xyz_robot_m.round(7))
+                print("  MuJoCo measured XYZ (m):   ", site.xpos.round(7))
+                print(f"  Target lift above home: {(target.xyz_robot_m[2] - home[2])*100:.1f} cm")
+            last_xyz = target.xyz_robot_m.copy()
+            held = stream.update(invalid, now_s=now)
+            np.testing.assert_array_equal(held.xyz_robot_m, last_xyz)
+            if not stream.holding or held.grip != lifted.grip:
+                raise AssertionError(f"Failed to hold on {reason}")
+            # A fresh sample after a dropout sets a new reference without jumping.
+            fresh = HandCommand(now + 0.01, (0.03, 0.02, 0.50), 0., True, 1., "synthetic")
+            resumed = stream.update(fresh, now_s=now + 0.02)
+            np.testing.assert_array_equal(resumed.xyz_robot_m, last_xyz)
+            if stream.holding or resumed.grip != lifted.grip:
+                raise AssertionError(f"Failed to re-anchor after {reason}")
+            print(f"  PASS {reason}: held XYZ and grip={held.grip}, re-anchored")
+    for field in ("ctrl", "qpos", "qvel", "time"):
+        np.testing.assert_array_equal(getattr(data, field), getattr(model.key("home"), field))
+    np.testing.assert_array_equal(site.xpos, home)
+    print("PASS MuJoCo remains at home")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check-hand", action="store_true", help="Test synthetic hand input at home")
+    modes.add_argument("--check-fk", action="store_true", help="Measure right gripper FK in world space")
     modes.add_argument("--check-controls", action="store_true", help="Test controls and save CSV")
     modes.add_argument("--check-grip", action="store_true", help="Test right gripper and reset")
     modes.add_argument("--keyboard", action="store_true", help="Control right J1-J7 in Viewer")
@@ -255,6 +358,12 @@ def main():
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
     model, data = load_home()
+    if args.check_hand:
+        check_hand(model, data)
+        return
+    if args.check_fk:
+        check_fk(model, data)
+        return
     if args.check_controls:
         check_controls(model, data)
         return

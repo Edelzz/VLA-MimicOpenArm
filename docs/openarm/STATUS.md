@@ -1,5 +1,21 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 28/12/2026
 
+**Day 05 · Hoàn thành 3/3 bước mô phỏng** · Ubuntu 24.04.5 LTS, chạy headless. [Giao tiếp Vision](CONTRACT.md) · [Số liệu FK](REPORT.md#động-học-thuận-của-kẹp-phải)
+
+Từ thư mục gốc, chạy lần lượt:
+
+```bash
+.venv/bin/python tools/openarm/view_pedestal.py --check-home
+.venv/bin/python tools/openarm/view_pedestal.py --check-fk
+.venv/bin/python tools/openarm/view_pedestal.py --check-hand
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+- Reset đạt. Site `right_ee_control_point` tại home có XYZ world (0,2160 | -0,1525 | 0,4770) m, cách trung điểm hai geom đầu ngón 163,8 mm. Sau 0,5 s với lệnh J1 +2°, đo +0,94022°. Site dịch 3,847 mm so với home và cách lượt giữ lệnh 11,129 mm.
+- Tay giả nâng 8 cm cho Z mục tiêu 0,517 m và 0,557 m ở tỷ lệ 0,5 và 1. X, Y giữ nguyên. Z đo luôn 0,477 m vì chưa có IK. Kiểm tra riêng mất dấu và mẫu cũ 0,30 s ở cả hai tỷ lệ đều giữ XYZ và grip 0,8. Mẫu hợp lệ đầu tiên đặt lại mốc, không làm nhảy đích. Đạt 8/8 unit test hiện có.
+- Cần xác nhận với Vision (vai trò A) điểm đại diện tay chung cho MediaPipe và AprilTag, XYZ camera theo mét (X phải, Y xuống, Z xa), phép đổi sang world, grip 0 đóng/1 mở, cùng đồng hồ monotonic tính bằng giây cho t_capture và now_s. Khi mất dấu gửi valid=false, XYZ và grip là None. Cần đo lại ngưỡng tuổi 0,20 s và confidence 0,7 cho từng tracker.
+- Ma trận thử và trần Z home + 0,10 m chưa được hiệu chuẩn. Chưa đo D415, thử che AprilTag hay xác nhận vùng với tới. Cảnh báo prefix XML cũ không cản trở kiểm thử. Cần xác định TCP trước khi dùng IK.
+
 **Day 04 · Hoàn thành 4/4 bước điều khiển mô phỏng** · [Log 34 mẫu](../../results/day04/controls.csv) · [Phương pháp và kết quả](REPORT.md#điều-khiển-từng-khớp-phải)
 
 - Chạy từ gốc dự án với `.venv/bin/python tools/openarm/view_pedestal.py --keyboard`. Nhất xác nhận các phím hoạt động trên Ubuntu. Viewer thoát mã 0.

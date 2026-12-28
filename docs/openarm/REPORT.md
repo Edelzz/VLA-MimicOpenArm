@@ -233,6 +233,31 @@ Lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-grip` mô phỏn
 
 Mở lại cho cùng khe hở đến ba chữ số thập phân. Reset khôi phục đúng góc, vận tốc, lệnh và thời gian của home. Phép thử không tải này chưa đánh giá lực giữ hay khả năng gắp vật.
 
+### Động học thuận của kẹp phải
+
+Sau khi gọi `mj_forward`, đọc `data.site("right_ee_control_point").xpos` theo hệ world của MuJoCo, đơn vị mét. Tại home, trung điểm hai gốc hình va chạm `finger_inner_right_collision_00` và `finger_outer_right_collision_00` là (0,3798022 | -0,1525004 | 0,4762878) m. Điểm đại diện đầu ngón này nằm xa hơn site khoảng 163,8 mm theo X world ở tư thế home. Không dùng độ lệch world cố định khi cổ tay đổi hướng. Trung điểm này chỉ là ước lượng hình học, chưa xác định điểm tiếp xúc với vật.
+
+| Điều kiện | J1 đo (độ) | X site (m) | Y site (m) | Z site (m) |
+|---|---:|---:|---:|---:|
+| Home ngay sau reset | 0 | 0,2160000 | -0,1525000 | 0,4769999 |
+| Giữ lệnh home sau 0,5 s | -1,08227 | 0,2116502 | -0,1525013 | 0,4678779 |
+| Lệnh J1 +2° sau 0,5 s | 0,94022 | 0,2196057 | -0,1524985 | 0,4756599 |
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-fk`. Hai lượt xuất phát từ cùng home. Chỉ lệnh J1 khác nhau. Góc thực của các khớp còn lại vẫn có thể thay đổi. Với lệnh +2°, độ dịch chuyển so với home là 3,847 mm tại site và 6,162 mm tại trung điểm đầu ngón. Khoảng cách giữa hai vị trí site sau cùng thời lượng là 11,129 mm.
+
+### Kiểm tra HandCommand tại mốc home của Pedestal
+
+Lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-hand` dùng lại HandInput và phép xoay minh họa. Mẫu tham chiếu đặt tay cách camera 0,50 m. Mẫu kế tiếp giảm Y camera 0,08 m, tương ứng tăng Z world. Từ site home (0,216 | -0,1525 | 0,477) m, đích Z đạt 0,517 m với tỷ lệ 0,5 và 0,557 m với tỷ lệ 1. X và Y giữ nguyên. Trần Z riêng của phép thử là 0,577 m để tránh cắt biên ở 0,50 m. Chưa đo vùng với tới.
+
+Hai tình huống được thử độc lập ở mỗi tỷ lệ. Mẫu mất dấu và mẫu cũ 0,30 s vượt ngưỡng 0,20 s đều giữ XYZ và lệnh kẹp chuẩn hóa 0,8. Khi nhận lại mẫu hợp lệ ở vị trí tay khác, hệ thống đặt lại mốc và giữ cả XYZ lẫn lệnh kẹp. Phép thử không gửi lệnh tới actuator. Vị trí, vận tốc, lệnh và thời gian mô phỏng đều khớp home.
+
+| Tỷ lệ | XYZ mục tiêu world (m) | XYZ site đo trong MuJoCo (m) | Độ nâng yêu cầu |
+|---|---|---|---:|
+| 0,5 | (0,2160 / -0,1525 / 0,5170) | (0,2160 / -0,1525 / 0,4770) | 4 cm |
+| 1,0 | (0,2160 / -0,1525 / 0,5570) | (0,2160 / -0,1525 / 0,4770) | 8 cm |
+
+Độ nâng trên là thay đổi của mục tiêu so với home. Chưa có bộ giải IK nên chưa đánh giá được sai số bám quỹ đạo.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).
