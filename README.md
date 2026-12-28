@@ -10,6 +10,10 @@ Mục tiêu là dùng camera Intel RealSense D415 quan sát người thao tác, 
 
 [Tiến độ](docs/openarm/STATUS.md) · [Kế hoạch 4 tuần](docs/openarm/ROADMAP.md) · [Báo cáo nghiên cứu](docs/openarm/REPORT.md) · [Quy ước kỹ thuật](docs/openarm/CONTRACT.md)
 
+![OpenArm V2 Pedestal ở tư thế home trong MuJoCo](results/day03/pedestal-home.png)
+
+[Thống kê 16 kênh của episode 0 trên Cell (CSV)](results/day01/episode-0-stats.csv) · [Ánh xạ chuyển động tay giả lập (3D)](results/day02/retargeting-3d.png)
+
 ## Chạy thử với dữ liệu mẫu
 
 Các lệnh bên dưới chạy từ thư mục gốc của repo. Môi trường đã kiểm tra là Ubuntu 24.04 x86_64, Python 3.12.3 và FFmpeg 6.1.1. [Tệp phụ thuộc](tools/openarm/requirements-day01.txt) chọn sẵn các gói PyTorch CPU cho CPython 3.12 trên Linux x86_64.

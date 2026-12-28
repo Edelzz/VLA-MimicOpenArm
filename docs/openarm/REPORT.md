@@ -78,7 +78,9 @@ Hai mốc là vị trí kẹp ban đầu và vị trí tay trung tính. Phép xo
 | Kẹp và giới hạn | 2/2 đạt. Giữ đúng lệnh 0 đóng, 1 mở và giới hạn cả ba trục ở hai biên. |
 | Mất dấu, lấy lại mốc và hết hạn | 1/1 đạt. Giữ mục tiêu và độ mở, tiếp tục từ mốc mới. |
 
-Quỹ đạo giả lập gồm 81 mẫu với tỷ lệ 0,5. Trong đoạn C–D, tay ra xa camera 0,50 m. Mục tiêu X tăng từ 0,40 m đến giới hạn 0,60 m. Năm mẫu cuối đoạn này và 20 mẫu tiếp theo ở D–E bị giới hạn X. Tổng cộng 25/81 mẫu. Hình được tạo cục bộ tại results/day02/retargeting-3d.png. Hai đồ thị dùng thang đo riêng.
+Quỹ đạo giả lập gồm 81 mẫu với tỷ lệ 0,5. Trong đoạn C–D, tay ra xa camera 0,50 m. Mục tiêu X tăng từ 0,40 m đến giới hạn 0,60 m. Năm mẫu cuối đoạn này và 20 mẫu tiếp theo ở D–E bị giới hạn X. Tổng cộng 25/81 mẫu. Hai đồ thị dùng thang đo riêng.
+
+![Quỹ đạo tay giả lập và mục tiêu kẹp sau ánh xạ](../../results/day02/retargeting-3d.png)
 
 Kết quả xác nhận phép tính mục tiêu và xử lý tín hiệu giả lập. Để đánh giá chuyển động vật lý cần đo vị trí đầu kẹp từ mô phỏng, đối chiếu với mục tiêu và kiểm tra tiếp xúc. Giao diện giữa Vision, Robotics và bộ ghi được mô tả trong [quy ước kỹ thuật](CONTRACT.md).
 
@@ -176,6 +178,8 @@ Mẫu Cell ghi hai tay điều khiển qua VR. Dự án dùng Pedestal, chỉ đ
 
 ### Kiểm chứng OpenArm V2 Pedestal
 
+![Pedestal tại keyframe home trong MuJoCo](../../results/day03/pedestal-home.png)
+
 Model `v2/pedestal/pedestal.xml` của [Enactic](https://github.com/enactic/openarm_mujoco) dùng bộ điều khiển vị trí trong `position.xml`. Viewer hiển thị robot hai tay. Phép thử độc lập chạy 100 bước vật lý với bước thời gian 1 ms, tương ứng 0,1 s mô phỏng. Thời gian này không đo tốc độ hiển thị.
 
 Bảng dưới lấy trực tiếp từ model đã nạp. Chỉ số bắt đầu từ 0. Tên joint có tiền tố `openarm_right_`. Với các khớp quay này, `qpos` là góc hiện tại và `ctrl` là đầu vào của bộ điều khiển vị trí. Khi viết code, tra tên rồi lấy địa chỉ `qposadr` và ID actuator.
@@ -220,7 +224,7 @@ OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 | [Môi trường](../../tools/openarm/preflight.py) | Không phát hiện xung đột. Nạp được bộ đọc và giải mã, phép tính CPU đạt. |
 | [Đọc Parquet](../../tools/openarm/day01.py) | 263 hàng, ảnh PNG tại frame 0, 131 và 262. |
 | [Đối chiếu SDK](../../tools/openarm/check_episode.py) | 263 cặp vector khớp chính xác. Sai lệch thời gian tối đa 0,445 µs. |
-| [Phân tích](../../tools/openarm/analyze_episode.py) | `episode-0-stats.csv` có 16 kênh. Tám hàng tay phải khớp Bảng 3. |
+| [Phân tích](../../tools/openarm/analyze_episode.py) | [episode-0-stats.csv](../../results/day01/episode-0-stats.csv) có 16 kênh. Tám hàng tay phải khớp Bảng 3. |
 | [Trực quan hóa](../../tools/openarm/visualize_episode.py) | `episode-0.html` chứa 263 ảnh và tám kênh tay phải. |
 
 Kiểm tra lần đầu từ thư mục trống đã tải thành công khoảng 17 MiB. Sau một lần tải video bị treo, công cụ được bổ sung giới hạn thời gian kết nối và tải. Trong lần kiểm tra tiếp theo, video, bảng dữ liệu chuyển động, ba ảnh và log trùng với bản lưu. Bộ dữ liệu trên nhánh `main` có thể thay đổi theo thời gian.

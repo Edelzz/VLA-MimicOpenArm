@@ -5,6 +5,7 @@
 - `.venv/bin/python tools/openarm/view_pedestal.py --headless` nạp `.venv/share/openarm_mujoco/v2/pedestal/pedestal.xml` (position.xml), khởi tạo home ID 0, chạy 100 bước × 0,001 s = 0,1 s.
 - `.venv/bin/python tools/openarm/view_pedestal.py` đã khởi chạy ngoài sandbox vì sandbox không mở được :0. Render riêng thành công RGB 320×240. Nhất xác nhận thấy robot hai tay. Viewer thoát mã 0. MuJoCo cảnh báo prefix rỗng khi lưu model, chưa xuất XML.
 - `.venv/bin/python tools/openarm/view_pedestal.py --check-home` đạt. Tay phải qpos 9–17, ctrl 8–15, hai ngón dùng chung một actuator qua ràng buộc joint. Reset bằng API khôi phục qpos, ctrl, qvel và time của cả model đúng keyframe home. Đã chạy lại cả hai chế độ kiểm thử và 8/8 unit test hiện có đều đạt. Xem [bảng giới hạn](REPORT.md#kiểm-chứng-openarm-v2-pedestal).
+- Đã chọn ba kết quả cho Git gồm CSV thống kê Cell, hình retargeting giả lập và [ảnh home](../../results/day03/pedestal-home.png) render bằng MuJoCo EGL 960×720. Dataset và cache vẫn ở máy.
 - Day 04 dự kiến kiểm tra chuyển động từng khớp và chiều đóng mở kẹp. Chưa chạy. D415 ngoài phạm vi mô phỏng này.
 
 **Day 02 hoàn thành 6/6 bước** · [Phương pháp và kết quả](REPORT.md#2-lựa-chọn-phương-pháp-thu-trình-diễn) · [Giao diện và ví dụ hai chiều](CONTRACT.md)

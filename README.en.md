@@ -10,6 +10,10 @@ The goal is to track an operator’s hand with an Intel RealSense D415 and use t
 
 Project documents in Vietnamese · [Status](docs/openarm/STATUS.md) · [Four-week roadmap](docs/openarm/ROADMAP.md) · [Research report](docs/openarm/REPORT.md) · [Interface specifications](docs/openarm/CONTRACT.md)
 
+![OpenArm V2 Pedestal at home in MuJoCo](results/day03/pedestal-home.png)
+
+[Cell episode 0 statistics for 16 channels (CSV)](results/day01/episode-0-stats.csv) · [3D retargeting with synthetic hand motion](results/day02/retargeting-3d.png)
+
 ## Run the sample
 
 Run all commands from the repository root. The tested environment uses Ubuntu 24.04 x86_64, Python 3.12.3, and FFmpeg 6.1.1. The [requirements file](tools/openarm/requirements-day01.txt) selects CPU builds of PyTorch for CPython 3.12 on Linux x86_64.
