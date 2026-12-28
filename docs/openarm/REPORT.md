@@ -4,7 +4,7 @@
 
 ## Tóm tắt
 
-Dự án khảo sát cách ghép ảnh, trạng thái và lệnh điều khiển để thu dữ liệu học bắt chước cho OpenArm 2.0 Pedestal trong MuJoCo. Trên 263 mẫu của một lượt gắp hộp trong bộ dữ liệu tham khảo OpenArm Cell, LeRobot SDK và PyArrow trả về cùng giá trị cho 16 kênh trạng thái và 16 kênh hành động. Tại mẫu 131, vị trí kẹp phải lệch 0,21061 so với mục tiêu theo đơn vị gốc. Kết quả này cho thấy cần lưu riêng quan sát và lệnh khi thiết kế bộ ghi. Chưa thử điều khiển Pedestal bằng D415.
+Dự án khảo sát cách ghép ảnh, trạng thái và lệnh điều khiển để thu dữ liệu học bắt chước cho OpenArm 2.0 Pedestal trong MuJoCo. Trên 263 mẫu của một lượt gắp hộp trong bộ dữ liệu tham khảo OpenArm Cell, LeRobot SDK và PyArrow trả về cùng giá trị cho 16 kênh trạng thái và 16 kênh hành động. Tại mẫu 131, vị trí kẹp phải lệch 0,21061 so với mục tiêu theo đơn vị gốc. Kết quả này cho thấy cần lưu riêng quan sát và lệnh khi thiết kế bộ ghi. Qua khảo sát bảy công trình, dự án đề xuất bám tay trực tiếp để thu lệnh mà không cần tay máy dẫn. Prototype ánh xạ chuyển động đạt 8/8 kiểm thử với dữ liệu giả lập. Chưa thử điều khiển Pedestal bằng D415.
 
 ## 1. Đặt vấn đề và phạm vi
 
@@ -12,17 +12,87 @@ Khi robot đang khép kẹp quanh một vật, ảnh có thể cho thấy hai ng
 
 Hệ thống dự kiến điều khiển tay phải và kẹp của OpenArm 2.0 Pedestal trong MuJoCo, giữ tay trái ở tư thế ban đầu. Mục tiêu là 20 lượt gắp–đặt thành công với vị trí hộp và đích thay đổi. Dữ liệu tham khảo dưới đây không được tính vào kết quả của dự án.
 
-## 2. Dữ liệu và phương pháp
+## 2. Lựa chọn phương pháp thu trình diễn
 
-### 2.1. Nguồn dữ liệu
+### 2.1. Tiêu chí và ba hướng tiếp cận
+
+Câu hỏi thực nghiệm là liệu một người có thể dùng D415 điều khiển kẹp phải của OpenArm 2.0 Pedestal để gắp hộp trong MuJoCo, đồng thời thu được lệnh robot có thể phát lại. Không dùng tay máy dẫn (*leader arm*). Ba hướng dưới đây được so sánh theo nguồn tạo lệnh, thiết bị, khả năng chạy trên CPU và giá trị của dữ liệu thu được. Mức khả thi là đánh giá kỹ thuật cho bốn tuần, chưa có phép đo D415 hay thử nghiệm Pedestal.
+
+| Hướng | Đầu vào → đầu ra | Lợi thế | Chi phí và rủi ro | Khả thi |
+|---|---|---|---|---|
+| A · Live Shadowing, bám tay trực tiếp | Vị trí tay và độ chụm ngón theo thời gian → mục tiêu kẹp → lệnh khớp sau giới hạn | Người thao tác nhìn cảnh mô phỏng và tự sửa chuyển động. Có thể ghi lệnh ngay cả khi chưa có mô hình học. | Cần RGB-D, hiệu chuẩn, phản hồi hình ảnh và điều khiển đủ nhanh. Rung và mất dấu truyền sang mục tiêu kẹp. | Cao nhất nếu giới hạn ở XYZ, hướng gắp cố định và một kẹp. |
+| B · Manipulation Imitation, bắt chước thao tác theo vật | Video người di chuyển vật hoặc demo robot có thông tin vật → quỹ đạo thích nghi với bố trí mới, hoặc chính sách học trong mô phỏng | Có thể giữ quan hệ kẹp–hộp khi vị trí hộp thay đổi. | Video người không cung cấp trực tiếp lệnh OpenArm. Cần ước lượng tư thế vật, xác định điểm gắp, xử lý che khuất và kiểm tra tiếp xúc. | Trung bình cho phân tích hộp đã biết trong MuJoCo, thấp cho tự động hóa từ video người. |
+| C · Online Learning, học tương tác qua sửa lỗi | Chính sách hiện có chạy trong mô phỏng → người hướng dẫn gán hành động cho trạng thái đã gặp → cập nhật chính sách | Thu được ví dụ phục hồi ở nơi robot hay đi sai. | Cần chính sách ban đầu, công cụ gán nhãn và nhiều vòng huấn luyện, đánh giá. Lượt có trợ giúp phải được tách riêng. | Thấp cho mục tiêu thu ban đầu. Có thể ghi pha lỗi ngay để nghiên cứu sau. |
+
+Ví dụ khi hộp dịch sang phải, ở A người điều khiển tự dịch tay theo hình ảnh. Ở B thuật toán chuyển đoạn tiếp cận theo vị trí mới của hộp. Ở C nếu chính sách vẫn đưa kẹp về vị trí cũ, người hướng dẫn cung cấp hành động sửa tại chính trạng thái lệch đó. Trong DAgger, việc cập nhật có thể diễn ra sau mỗi đợt thu. Điều khiển trực tiếp bằng tay chưa đồng nghĩa với học trực tuyến.
+
+### 2.2. Bằng chứng từ bảy công trình
+
+**Điều khiển và ghi trình diễn**
+
+- [Open-TeleVision](https://arxiv.org/html/2407.01512v1) dùng kính VR để theo dõi đầu, cổ tay và bàn tay, chuyển các tư thế thành mục tiêu khớp robot và trả hình ảnh lập thể từ ZED Mini. Phản hồi thị giác giúp người vận hành tự điều chỉnh. Với một D415, đề xuất chỉ dùng chuyển động bàn tay tương đối và xem MuJoCo trên màn hình. Khả thi hơn việc tái tạo hệ thống VR, nhưng thiếu phản hồi lập thể và chưa chứng minh học từ 1–5 demo.
+- [ARMimic](https://arxiv.org/html/2509.22914v1) dùng kính XR như Quest 3 và camera cố định để thu thao tác của người, suy ra tư thế đầu công tác rồi hiển thị robot ảo chồng lên cảnh. Lợi ích là phát hiện tư thế khó với tới và nguy cơ va chạm ngay khi thu. D415 đơn lẻ không thay thế toàn bộ hệ XR. Có thể áp dụng riêng phản hồi về vùng với tới trong MuJoCo. Dữ liệu dễ thu hơn chưa chứng minh khả năng học từ vài mẫu.
+
+**Chuyển thao tác và tạo thêm dữ liệu**
+
+- [DITTO](https://arxiv.org/abs/2403.15203) nhận một video RGB-D, tách vật đang thao tác khỏi các vật tham chiếu, ước lượng chuyển động tương đối rồi tìm lại vật trong cảnh mới để biến đổi quỹ đạo. [Thử nghiệm gốc](https://arxiv.org/pdf/2403.15203) dùng Franka Panda. D415 phù hợp về loại tín hiệu, nhưng phải giải quyết phân đoạn, nhận dạng lại, lựa chọn điểm gắp và khả năng với tới của OpenArm. Đây là hướng trực tiếp để thử một demo với bố trí mới. Với vật có hình dạng mới, cần kiểm tra lại điểm gắp.
+- [Human2Sim2Robot](https://arxiv.org/html/2504.12609v1) dùng một video RGB-D, mô hình 3D của vật và cảnh, quỹ đạo vật làm cơ sở tính thưởng và tư thế tay trước thao tác để định hướng khám phá. Hệ thống huấn luyện chính sách bằng học tăng cường trong Isaac Gym. Cách này xử lý khác biệt hình thể giữa người và robot nhưng cần dựng cảnh, ước lượng tư thế và nhiều lượt mô phỏng. Một video không có nghĩa là chỉ một lần luyện tập. Chi phí tái tạo toàn bộ hệ thống vượt phạm vi CPU bốn tuần. Có thể tham khảo cách đánh giá theo chuyển động vật.
+- [MimicGen](https://proceedings.mlr.press/v229/mandlekar23a.html) xuất phát từ demo robot, [chia thành các pha gắn với từng vật](https://mimicgen.github.io/docs/modules/overview.html), biến đổi đoạn chuyển động theo tư thế vật mới rồi thực thi để tạo demo bổ sung. MuJoCo có thể cung cấp tư thế hộp và đích, nhưng cần bộ điều khiển tương thích, tín hiệu kết thúc pha và kiểm tra thành công. Phù hợp để mở rộng vài demo nguồn cho các bố trí khác nhau sau khi có dữ liệu tốt. Mẫu sinh tự động không được cộng vào 20 lượt chính thức.
+
+**Học chính sách từ dữ liệu**
+
+- [DAgger](https://proceedings.mlr.press/v15/ross11a.html) lặp lại việc chạy chính sách, lấy nhãn hành động chuyên gia ở các trạng thái được thăm, gộp dữ liệu rồi huấn luyện lại. Thuật toán không đòi một loại camera hay leader cụ thể. Có thể dùng trình mô phỏng và giao diện D415 làm nguồn nhãn nếu căn đúng thời điểm. Ưu điểm là xử lý sai lệch tích lũy. Chi phí là thêm nhãn và vòng học. Khi đánh giá với 1–5 demo ban đầu, phải báo riêng số lần truy vấn chuyên gia.
+- [ACT / ALOHA](https://arxiv.org/pdf/2304.13705) phân biệt hệ thu ALOHA dùng tay dẫn và tay theo với ACT, thuật toán dự đoán một chuỗi lệnh khớp từ ảnh và trạng thái. Dự đoán theo đoạn giúp giảm số quyết định nối tiếp. Có thể lưu chuỗi lệnh OpenArm để thử ACT sau này mà không sao chép phần cứng ALOHA. [Thử nghiệm của tác giả](https://tonyzhaozh.github.io/aloha/) dùng 50 demo mỗi nhiệm vụ trong các lượt trình diễn được nêu. Chưa có cơ sở suy ra hiệu quả với 1–5 demo trên CPU. ACT là học bắt chước từ dữ liệu đã thu, không tự cung cấp nhãn sửa lỗi như DAgger.
+
+### 2.3. Đề xuất cho OpenArm và D415
+
+Chọn **Live Shadowing** làm phương án chính. D415 quan sát tay người. Dịch chuyển so với tư thế trung tính và tín hiệu chụm ngón tạo mục tiêu XYZ và độ mở kẹp. Cố định hướng gắp từ trên xuống để giảm số biến phải theo dõi. Người thao tác nhìn cảnh MuJoCo và tự căn kẹp. Tay trái giữ ở home. Dùng cảnh điều khiển vị trí của [OpenArm V2 Pedestal](https://github.com/enactic/openarm_mujoco) sau khi kiểm tra model đã cài. Chỉ ghi ảnh quan sát từ MuJoCo và lệnh thực tế sau giới hạn làm dữ liệu học. Không tự hút kẹp vào hộp hoặc dịch vật để tạo thành công.
+
+| Phương án thử | Cách lấy vị trí tay | Điều kiện và lỗi cần đo |
+|---|---|---|
+| [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) + depth | Dùng các điểm mốc trên ảnh màu để xác định điểm đại diện lòng bàn tay. Căn ảnh độ sâu với ảnh màu, lấy trung vị độ sâu hợp lệ rồi [chuyển pixel và độ sâu thành XYZ](https://dev.realsenseai.com/docs/projection-in-intel-realsense-sdk-20) bằng thông số nội tại tương ứng. | Không gắn vật lên tay. Dễ sai khi ngón che nhau, vùng đo chứa nền hoặc thiếu độ sâu. Không dùng trực tiếp tọa độ tương đối của bàn tay như tọa độ camera. |
+| [AprilTag](https://github.com/AprilRobotics/apriltag) trên mu bàn tay | Ước lượng vị trí và hướng thẻ bằng kích thước cạnh đo đúng quy ước và nội tại camera. Xoay phần bù từ tâm thẻ đến điểm đại diện tay theo hướng thẻ trước khi cộng vào vị trí. | Phải cố định và hiệu chuẩn thẻ. Nghiêng tay hoặc khuất góc thẻ có thể gây mất dấu. Một thẻ không đo được độ chụm ngón. |
+
+Đề xuất thử MediaPipe trước để dùng chung các điểm mốc cho vị trí và chụm ngón. Khi so sánh, chỉ thay nguồn XYZ, giữ cùng cách nhận chụm ngón, đường đi và số lần lặp. Tách lỗi mất XYZ khỏi lỗi nhận chụm. Dùng các điểm chuẩn độc lập với điểm hiệu chuẩn. Báo sai số 3D và độ rung lúc đứng yên bằng mm, tỷ lệ mất dấu, độ trễ từ khi nhận ảnh đến khi áp lệnh bằng ms trên cùng đồng hồ đơn điệu. So sánh trung vị và phân vị 95. Khi mất dấu, giữ mục tiêu và kẹp rồi lấy lại mốc khi nối lại. Chưa chọn tracker thắng khi chưa đo trên máy thực tế.
+
+**Định hướng 1–5 demo.** Lưu tư thế ban đầu của hộp, đích, mốc chuyển pha và kết quả theo mã lượt. Sau này dùng 1, 3 và 5 demo nguồn để thử chuyển quỹ đạo theo vật. Đánh giá riêng bố trí mới của cùng hộp và vật mới khác hình dạng. Giữ tập đánh giá độc lập, báo số demo người, mẫu sinh và lần sửa riêng. Chưa có kết quả học ít mẫu trên OpenArm trong dự án này.
+
+### 2.4. Kiểm chứng ánh xạ chuyển động
+
+Dự án chọn Live Shadowing để thu lệnh trực tiếp. Người thao tác sẽ nhìn cảnh MuJoCo và điều chỉnh tay. Hai phương pháp theo dõi cần được so sánh trên cùng đường đi. Với mục tiêu dài hạn 1–5 demo, cần lưu thêm tư thế hộp, vùng đích và mốc thao tác để thử chuyển quỹ đạo sang bố trí mới.
+
+Prototype NumPy tính mục tiêu kẹp theo công thức
+
+$$
+p_{\mathrm{target}}=\operatorname{clip}\big(p_{\mathrm{grip},0}+sR(p_{\mathrm{hand}}-p_{\mathrm{hand},0}),\ l,\ u\big).
+$$
+
+Hai mốc là vị trí kẹp ban đầu và vị trí tay trung tính. Phép xoay $R$ đổi hệ trục, $s$ điều chỉnh tỷ lệ và $l,u$ giới hạn từng trục. Trong ví dụ giả lập, $(X_R,Y_R,Z_R)=(Z_C,-X_C,-Y_C)$ cho vector dịch chuyển. Mốc tay là (0, 0, 0,50) m và mốc kẹp là (0,40, 0, 0,30) m. Giới hạn XYZ lần lượt là 0,20–0,60 m, −0,25–0,25 m và 0,10–0,50 m. Đây là cấu hình minh họa, chưa có hiệu chuẩn D415 hay đo vùng với tới của Pedestal.
+
+**Kết quả kiểm thử trên CPU**
+
+| Kiểm thử | Kết quả |
+|---|---|
+| Đứng yên, nâng/hạ, trái/phải, tới/lui | 4/4 đạt. Mỗi hướng thay đổi đúng trục và dấu. |
+| Tỷ lệ 0,5 và 1,0 | 1/1 đạt. Với tay tại (0,04, −0,02, 0,54) m, mục tiêu lần lượt là (0,42, −0,02, 0,31) m và (0,44, −0,04, 0,32) m. |
+| Kẹp và giới hạn | 2/2 đạt. Giữ đúng lệnh 0 đóng, 1 mở và giới hạn cả ba trục ở hai biên. |
+| Mất dấu, lấy lại mốc và hết hạn | 1/1 đạt. Giữ mục tiêu và độ mở, tiếp tục từ mốc mới. |
+
+Quỹ đạo giả lập gồm 81 mẫu với tỷ lệ 0,5. Trong đoạn C–D, tay ra xa camera 0,50 m. Mục tiêu X tăng từ 0,40 m đến giới hạn 0,60 m. Năm mẫu cuối đoạn này và 20 mẫu tiếp theo ở D–E bị giới hạn X. Tổng cộng 25/81 mẫu. Hình được tạo cục bộ tại results/day02/retargeting-3d.png. Hai đồ thị dùng thang đo riêng.
+
+Kết quả xác nhận phép tính mục tiêu và xử lý tín hiệu giả lập. Để đánh giá chuyển động vật lý cần đo vị trí đầu kẹp từ mô phỏng, đối chiếu với mục tiêu và kiểm tra tiếp xúc. Giao diện giữa Vision, Robotics và bộ ghi được mô tả trong [quy ước kỹ thuật](CONTRACT.md).
+
+## 3. Khảo sát dữ liệu mẫu
+
+### 3.1. Nguồn dữ liệu
 
 Bộ dữ liệu [OpenArm 2 Cell của Enactic](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot) trên nhánh `main`, giấy phép Apache-2.0, gồm 30 lượt thao tác (*episode*) với 5.405 mẫu (*frame*). Nhiệm vụ là “Pick up the cube”. Bản [LeRobot v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) lưu dữ liệu số trong bảng Parquet và hình ảnh trong video MP4.
 
-### 2.2. Quy trình kiểm tra
+### 3.2. Quy trình kiểm tra
 
 Công cụ [đọc dữ liệu](../../tools/openarm/day01.py) chọn `episode_index = 0`, đối chiếu chiều dài và thứ tự `frame_index` với metadata, rồi kiểm tra `timestamp` và các vector số. Để tìm ảnh trong video dùng chung cho nhiều lượt, công cụ cộng thời điểm bắt đầu lượt trong video với thời gian tương đối của mẫu. Ba ảnh đầu, giữa và cuối được dùng để đối chiếu với kênh kẹp.
 
-### 2.3. Biểu diễn trạng thái và hành động
+### 3.3. Biểu diễn trạng thái và hành động
 
 Mỗi tay có bảy bậc tự do (*degrees of freedom*, DoF) và một kênh kẹp riêng. Trường `observation.state` mô tả vị trí quan sát được, còn `action` biểu diễn vị trí mục tiêu.
 
@@ -37,7 +107,7 @@ Hai trường đều có kiểu `float32[16]` và được đọc trên cùng m�
 | 8–14 | left_joint1.pos … left_joint7.pos | Vị trí 7 khớp tay trái |
 | 15 | left_gripper.pos | Vị trí kẹp trái |
 
-## 3. Kết quả thực nghiệm
+## 4. Kết quả trên OpenArm Cell
 
 Episode 0 có 263 mẫu liên tiếp ở 30 FPS. Thời gian tăng nghiêm ngặt. Các trường thời gian, trạng thái và hành động đều có giá trị hữu hạn. Năm camera gồm ceiling, wrist_left, wrist_right (960 × 600) và head_left, head_right (1280 × 720). Chỉ giải mã ceiling. Số liệu làm tròn theo giá trị gốc.
 
@@ -90,7 +160,7 @@ Trình xem ngoại tuyến ghép 263 ảnh camera ceiling với thời gian củ
 
 Đường liền xanh biểu diễn vị trí quan sát, nét đứt cam biểu diễn mục tiêu. Đường tím biểu diễn độ lệch tuyệt đối. Tại frame 131, lệnh kẹp đã gần 0 nhưng state vẫn gần −0,21. Đến frame 190, mục tiêu thấp hơn state. Đường tím chỉ thể hiện độ lớn nên cần đọc cả hai đường vị trí để xác định chiều chênh lệch.
 
-## 4. Thảo luận và giới hạn
+## 5. Thảo luận và giới hạn
 
 ### Từ một frame đến một mẫu học bắt chước
 
@@ -104,7 +174,7 @@ Một mẫu đơn lẻ chưa đủ để suy ra độ trễ, lực kẹp hoặc 
 
 Mẫu Cell ghi hai tay điều khiển qua VR. Dự án dùng Pedestal, chỉ điều khiển tay phải và kẹp, giữ tay trái ở home. Phải đối chiếu tên, hệ trục, giới hạn và đơn vị trên model Pedestal trước khi ánh xạ. Metadata mẫu chưa xác định đơn vị từng kênh hay chiều mở kẹp. Không coi kênh 7 là grip chuẩn hóa 0–1 và không phát trực tiếp action Cell lên Pedestal.
 
-## 5. Kết luận
+## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).
 
@@ -134,3 +204,14 @@ OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 Kiểm tra lần đầu từ thư mục trống đã tải thành công khoảng 17 MiB. Sau một lần tải video bị treo, công cụ được bổ sung giới hạn thời gian kết nối và tải. Trong lần kiểm tra tiếp theo, video, bảng dữ liệu chuyển động, ba ảnh và log trùng với bản lưu. Bộ dữ liệu trên nhánh `main` có thể thay đổi theo thời gian.
 
 Lần chạy ngoại tuyến trong thư mục tạm chỉ dùng bản sao metadata, Parquet, video và `tree.json` làm đầu vào. Ba ảnh PNG, CSV và HTML tạo lại trùng từng byte với các tệp đã lưu trong `results/day01/`. Phép kiểm tra này dùng lại môi trường Python hiện có. Chưa thử cài lại từ đầu trên máy khác.
+
+
+### Tái hiện phép ánh xạ và hình 3D
+
+Dùng môi trường CPU hiện có với NumPy 2.2.6 và Matplotlib 3.10.8. Chạy từ gốc repo.
+
+```bash
+.venv/bin/python tools/openarm/retargeting.py
+.venv/bin/python -m unittest discover -s tests -v
+MPLCONFIGDIR=results/matplotlib .venv/bin/python tools/openarm/plot_retargeting.py
+```

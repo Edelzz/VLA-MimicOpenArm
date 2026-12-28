@@ -1,14 +1,63 @@
-# Quy ước kỹ thuật dự kiến · Nguyễn Văn Nhất kiểm chứng vào ngày 02
+# Giao diện Vision, Robotics và bộ ghi
 
-## Giao tiếp
-- Theo dõi bàn tay → điều khiển robot qua `HandCommand`. Ví dụ giả lập để test hợp đồng, không dùng như lệnh thật.
-```json
+Các kiểu Python nằm trong [interfaces.py](../../tools/openarm/interfaces.py). A và B dưới đây chỉ vai trò giao tiếp. Nguyễn Văn Nhất hiện phụ trách cả hai mô-đun.
+
+## A · Vision → B · Robotics
+
+`HandCommand` dùng các trường sau.
+
+| Trường | Kiểu | Quy ước |
+|---|---|---|
+| t_capture | float | Giây trên đồng hồ monotonic của máy tại lúc nhận frame |
+| xyz_camera_m | tuple 3 float hoặc None | Điểm đại diện tay, mét, X phải, Y xuống, Z ra xa camera |
+| grip | float hoặc None | 0 đóng, 1 mở, nội suy trong khoảng này |
+| valid | bool | Đủ dữ liệu vị trí và chụm ngón |
+| confidence | float | Điểm tin cậy 0–1 theo tracker, cần hiệu chỉnh riêng |
+| tracker | str | Tên nguồn, ví dụ mediapipe, apriltag hoặc synthetic |
+
+Hai mẫu giả lập liên tiếp, mỗi dòng là một đối tượng JSON. Khi đọc JSON, đổi mảng XYZ thành tuple.
+
+```jsonl
 {"t_capture":12.35,"xyz_camera_m":[0.04,-0.02,0.54],"grip":0.8,"valid":true,"confidence":0.91,"tracker":"synthetic"}
+{"t_capture":12.38,"xyz_camera_m":null,"grip":null,"valid":false,"confidence":0.0,"tracker":"synthetic"}
 ```
-- Tọa độ camera theo mét. Chốt trục x phải, y xuống, z ra xa camera. Nếu SDK khác, mô-đun camera chuẩn hóa. Mô-đun này cung cấp hiệu chuẩn và mốc trung tính. Bộ ánh xạ chuyển đổi đúng một lần sang hệ mô phỏng. So sánh dịch chuyển bàn tay với mốc, xoay theo hệ trục, nhân tỉ lệ, cộng vị trí đầu kẹp trung tính và giới hạn vùng với tới. Kiểm tra từng trục. Không tự giả định camera thật và bàn ảo cùng gốc.
-- Grip 0 đóng, 1 mở. Bộ điều khiển kẹp ánh xạ sang giới hạn actuator thực của model. Kiểm tra tay trái giữ home. Bỏ mẫu sai thứ tự, mất dấu, quá hạn hoặc không hữu hạn. Giữ mục tiêu gần nhất, giữ kẹp và lấy lại mốc khi nối lại.
-- Mô phỏng → bộ ghi dữ liệu qua `RobotSample` gồm episode_id, t_obs, t_action, sim_step, qpos, qvel, action, rgb, t_rgb. Mô-đun mô phỏng cung cấp tên và đơn vị kênh, 7 khớp phải theo radian và kênh kẹp theo model. Ghi lệnh đã áp dụng sau giới hạn. Gắn ảnh với thời điểm render thật. Không lấy timestamp thiết bị trừ trực tiếp cho đồng hồ máy. Dùng cùng mốc monotonic cho độ trễ, chuyển sang timestamp lưu trữ theo schema đã cài.
+
+Khởi tạo `HandInput` với cấu hình retargeting, độ mở ban đầu, `max_age_s` và `min_confidence`. Gọi `update(command, now_s)` mỗi tick, truyền None khi thiếu frame. Dùng `time.monotonic()` cho cả hai mốc. Lọc mẫu trùng hoặc đến muộn. Khi mất dấu, quá hạn, thiếu dữ liệu, điểm thấp hoặc giá trị sai, giữ mục tiêu và kẹp. Mẫu hợp lệ đầu tiên lúc bắt đầu, nối lại hoặc đổi tracker đặt mốc tay tại vị trí hiện tại và mốc robot tại mục tiêu đang giữ. Từ mẫu tiếp theo mới cập nhật XYZ và grip. Ngưỡng 0,2 s và 0,7 chỉ dùng trong thử nghiệm giả lập.
+
+## B · Robotics → A · Bộ ghi
+
+`RobotSample` chứa bản sao dữ liệu tại bước vật lý `sim_step` (int từ 0) của lượt `episode_id` (str). Ba vector NumPy float64 có 8 phần tử theo thứ tự khớp phải 1–7 rồi kẹp. Ghi tên và đơn vị thực theo model trong cấu hình lượt.
+
+| Trường | Kiểu | Quy ước |
+|---|---|---|
+| qpos | ndarray (8,) | Vị trí quan sát, radian cho khớp |
+| qvel | ndarray (8,) | Vận tốc, radian/giây cho khớp |
+| action | ndarray (8,) | Mục tiêu vị trí đã áp dụng sau giới hạn, radian cho khớp |
+| rgb | ndarray uint8 (H,W,3) | Ảnh RGB từ MuJoCo của trạng thái tại sim_step |
+| t_obs, t_action, t_rgb | float | Giây monotonic khi đọc trạng thái, áp lệnh và render ảnh |
+
+Đọc trạng thái trước khi áp lệnh. Gắn ảnh với bước vật lý đã dùng để render. Độ trễ từ nhận ảnh đến áp lệnh là `t_action - t_capture` của đúng mẫu đã dùng. Giữ timestamp thiết bị và thời gian mô phỏng riêng. Đơn vị kẹp, chiều mở và giới hạn actuator cần kiểm tra trên Pedestal. Giữ tay trái ở home.
 - Metadata phụ gồm seed, trạng thái đầu đủ để reset, phiên bản model, cấu hình điều khiển, timestep, pose vật và đích, mã phương pháp, lý do lỗi. Không chèn tùy tiện vào schema chuẩn. Ánh xạ bằng episode_id.
+
+### Ví dụ tích hợp hai chiều
+
+Trong ví dụ giả lập, Vision gửi mẫu hợp lệ ở 12,35 s. Nếu đây là mẫu đầu tiên, Robotics lấy mốc và giữ kẹp. Mẫu mất dấu ở 12,38 s tiếp tục giữ mục tiêu. Khi tay trở lại, mẫu đầu đặt lại mốc. Mẫu tiếp theo mới tạo lệnh chuyển động.
+
+Bộ ghi có thể nhận mẫu thử sau từ Robotics. Các vector bằng 0 và ảnh 2 × 3 chỉ dùng để kiểm tra kiểu và kích thước.
+
+```python
+import numpy as np
+from tools.openarm.interfaces import RobotSample
+
+sample = RobotSample(
+    episode_id="synthetic", sim_step=0,
+    t_obs=12.40, t_rgb=12.41, t_action=12.42,
+    qpos=np.zeros(8), qvel=np.zeros(8), action=np.zeros(8),
+    rgb=np.zeros((2, 3, 3), dtype=np.uint8),
+)
+```
+
+Khi tích hợp, lưu liên kết giữa lệnh được áp dụng và mẫu tay nguồn theo mã lượt và bước vật lý. Nếu lệnh ở 12,42 s dùng mẫu tay nhận lúc 12,40 s thì độ trễ là 20 ms. Với lệnh giữ do mất dấu, đánh dấu trạng thái giữ riêng. Cần xác nhận điểm đại diện bàn tay, ngưỡng tin cậy từng tracker, thời hạn mẫu, tên và đơn vị kênh kẹp trước khi ghi chính thức.
 
 ## Kiểm thử và nghiên cứu
 - Kịch bản → bàn phím → mimic. Hai cách tracking là MediaPipe + depth và AprilTag có hiệu chuẩn lệch tới cùng điểm bàn tay. Cố định cách nhận chụm ngón, đường đi và điều kiện. Ghi số lần, sai số 3D tại điểm chuẩn độc lập, độ rung, tỷ lệ mất dấu, độ trễ nhận frame tới áp lệnh, sai số IK và pha lỗi. Dùng mm, ms, trung vị và p95. Tách dữ liệu thử khỏi đợt chính thức.
