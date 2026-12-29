@@ -4,13 +4,25 @@
 
 ## Tóm tắt
 
-Dự án khảo sát cách ghép ảnh, trạng thái và lệnh điều khiển để thu dữ liệu học bắt chước cho OpenArm 2.0 Pedestal trong MuJoCo. Trên 263 mẫu của một lượt gắp hộp trong bộ dữ liệu tham khảo OpenArm Cell, LeRobot SDK và PyArrow trả về cùng giá trị cho 16 kênh trạng thái và 16 kênh hành động. Tại mẫu 131, vị trí kẹp phải lệch 0,21061 so với mục tiêu theo đơn vị gốc. Kết quả này cho thấy cần lưu riêng quan sát và lệnh khi thiết kế bộ ghi. Qua khảo sát bảy công trình, dự án đề xuất bám tay trực tiếp để thu lệnh mà không cần tay máy dẫn. Prototype ánh xạ chuyển động đạt 8/8 kiểm thử với dữ liệu giả lập. Chưa thử điều khiển Pedestal bằng D415.
+Nghiên cứu đặt câu hỏi liệu có thể thu trình diễn gắp–đặt cho OpenArm bằng camera quan sát bàn tay người mà không cần tay máy dẫn hay không. Trong mười ngày đầu, tác giả kiểm tra ba điều kiện để thực hiện thí nghiệm này. Thứ nhất, bộ ghi phải phân biệt trạng thái quan sát với lệnh điều khiển. Thứ hai, tay máy phải gắp được vật bằng tiếp xúc trong mô phỏng. Thứ ba, luồng lệnh phải điều khiển được tay máy và cho phép truy xuất ảnh tương ứng với từng trạng thái.
+
+Trên một lượt OpenArm Cell gồm 263 mẫu, PyArrow và LeRobot SDK cho kết quả trùng khớp ở cả 16 kênh trạng thái và 16 kênh hành động. Trên OpenArm 2.0 V2 Pedestal trong MuJoCo, kịch bản gắp hộp cạnh 60 mm đạt cả hai lượt kiểm tra ở cùng một bố trí. Trong phép thử riêng với chuyển động tay giả lập, hệ thống ghi và đọc lại 105 mẫu đồng bộ. Thời gian trung vị từ quan sát đến khi ảnh sẵn sàng là 44,28 ms. Kết quả xác nhận các thành phần mô phỏng hoạt động cùng nhau. Khả năng điều khiển bằng tay người vẫn cần được đo từ đầu đến cuối với webcam RGB.
 
 ## 1. Đặt vấn đề và phạm vi
 
 Khi robot đang khép kẹp quanh một vật, ảnh có thể cho thấy hai ngón vẫn đang di chuyển dù bộ điều khiển đã nhận lệnh đóng. Nếu dùng vị trí hiện tại làm nhãn cho lệnh điều khiển, mô hình có thể học cách giữ nguyên tư thế. Câu hỏi đầu tiên là làm thế nào ghép đúng ảnh, trạng thái và hành động của cùng một lượt thao tác.
 
-Hệ thống dự kiến điều khiển tay phải và kẹp của OpenArm 2.0 Pedestal trong MuJoCo, giữ tay trái ở tư thế ban đầu. Mục tiêu là 20 lượt gắp–đặt thành công với vị trí hộp và đích thay đổi. Dữ liệu tham khảo dưới đây không được tính vào kết quả của dự án.
+Hệ thống điều khiển tay phải và kẹp của OpenArm 2.0 Pedestal trong MuJoCo, giữ tay trái ở tư thế ban đầu. Mục tiêu là 20 lượt gắp–đặt thành công với vị trí hộp và đích thay đổi. Dữ liệu tham khảo dưới đây không được tính vào kết quả của dự án.
+
+### Câu hỏi nghiên cứu và cách kiểm chứng
+
+| Câu hỏi | Bằng chứng được sử dụng | Phạm vi suy luận |
+|---|---|---|
+| Ảnh, trạng thái và lệnh có thể ghép đúng thời điểm không? | Đối chiếu hai bộ đọc Cell và mở lại bản ghi Pedestal theo bước vật lý | Kiểm tra cấu trúc và đồng bộ trong mô phỏng |
+| Sai số IK nhỏ có đủ để gắp vật không? | So sánh nghiệm FK, vị trí sau vật lý, hướng kẹp và tiếp xúc | Đánh giá khả năng tiếp cận và giữ hộp trong cảnh đã chọn |
+| Tín hiệu bàn tay có thể thay thế tay máy dẫn không? | Thử tín hiệu giả lập trước khi đo trên người | Chưa đủ dữ liệu để kết luận về người điều khiển |
+
+Đơn vị đánh giá thành công là một lượt từ lúc reset đến hết khoảng kiểm tra sau khi nhả. Một lượt có nhiều mẫu theo thời gian. Vì vậy 105 mẫu ghi liên tiếp không tương ứng với 105 lần gắp. Phạm vi hiện tại chỉ gồm MuJoCo, không điều khiển động cơ thật và chưa huấn luyện mô hình VLA.
 
 ## 2. Lựa chọn phương pháp thu trình diễn
 
@@ -163,7 +175,7 @@ Trình xem ngoại tuyến ghép 263 ảnh camera ceiling với thời gian củ
 
 Đường liền xanh biểu diễn vị trí quan sát, nét đứt cam biểu diễn mục tiêu. Đường tím biểu diễn độ lệch tuyệt đối. Tại frame 131, lệnh kẹp đã gần 0 nhưng state vẫn gần −0,21. Đến frame 190, mục tiêu thấp hơn state. Đường tím chỉ thể hiện độ lớn nên cần đọc cả hai đường vị trí để xác định chiều chênh lệch.
 
-## 5. Thảo luận và giới hạn
+## 5. Từ dữ liệu Cell đến điều khiển Pedestal
 
 ### Từ một frame đến một mẫu học bắt chước
 
@@ -176,6 +188,28 @@ Trong bài toán học bắt chước hành vi (*behavior cloning*) một bướ
 Một mẫu đơn lẻ chưa đủ để suy ra độ trễ, lực kẹp hoặc lỗi động học nghịch. Ba ảnh cũng chưa chứng minh vật đã nằm ổn định trong đích suốt hai giây theo tiêu chí dự kiến. Chưa thể suy rộng kết quả của một lượt cho cả 30 lượt hoặc đánh giá khả năng làm theo ngôn ngữ từ một nhiệm vụ duy nhất.
 
 Mẫu Cell ghi hai tay điều khiển qua VR. Dự án dùng Pedestal, chỉ điều khiển tay phải và kẹp, giữ tay trái ở home. Phải đối chiếu tên, hệ trục, giới hạn và đơn vị trên model Pedestal trước khi ánh xạ. Metadata mẫu chưa xác định đơn vị từng kênh hay chiều mở kẹp. Không coi kênh 7 là grip chuẩn hóa 0–1 và không phát trực tiếp action Cell lên Pedestal.
+
+### Kiến trúc điều khiển và luồng dữ liệu
+
+Đầu vào và đầu ra hình ảnh có hai vai trò khác nhau. Webcam quan sát tay người. Việc tạo lệnh từ ảnh còn cần hiệu chuẩn. Ảnh RGB dùng trong mẫu học do MuJoCo kết xuất từ cảnh robot. Việc tách hai luồng cho phép thử bộ điều khiển ngay cả khi chưa có ảnh từ người thao tác.
+
+```mermaid
+flowchart TD
+    H["Mẫu tay giả lập"] --> C["HandCommand"]
+    V["Webcam + MediaPipe · tọa độ ảnh"] -.-> C
+    C --> T["HandInput · kiểm tra mẫu và ánh xạ tọa độ"]
+    T --> K["Đích trung điểm má kẹp và độ mở"]
+    B["Kịch bản đối chứng"] --> K
+    K --> I["IK có ràng buộc hướng và lệnh kẹp"]
+    I --> M["Position actuator trong MuJoCo"]
+    M --> F["Trạng thái khớp và FK"]
+    F --> I
+    F --> S["RobotSample"]
+    M --> S
+    R["RGB MuJoCo cùng bước vật lý"] --> S
+```
+
+Hai nguồn điều khiển được thử riêng. Kịch bản biết vị trí hộp và đích, nên dùng để kiểm tra cơ học. Trong phép thử bám tay, chương trình đưa kẹp tới mốc phía trên hộp rồi nhận độ dịch chuyển tương đối. Các lệnh sau đó đến từ chuỗi giả lập. Phép thử này chưa đánh giá việc người dùng tự tìm và căn kẹp vào vật.
 
 ### Kiểm chứng OpenArm V2 Pedestal
 
@@ -257,7 +291,7 @@ Hai tình huống được thử độc lập ở mỗi tỷ lệ. Mẫu mất d
 | 0,5 | (0,2160 / -0,1525 / 0,5170) | (0,2160 / -0,1525 / 0,4770) | 4 cm |
 | 1,0 | (0,2160 / -0,1525 / 0,5570) | (0,2160 / -0,1525 / 0,4770) | 8 cm |
 
-Độ nâng trên là thay đổi của mục tiêu so với home. Chưa có bộ giải IK nên chưa đánh giá được sai số bám quỹ đạo.
+Độ nâng trên là thay đổi của mục tiêu so với home. Phép thử này dừng trước bước giải IK nên chỉ kiểm tra đích tính toán. Sai số sau khi áp lệnh được đánh giá riêng ở phần điều khiển.
 
 ### Kiểm tra hai mốc của phép ánh xạ tương đối
 
@@ -313,17 +347,64 @@ Không ghi nhận robot chạm bàn hay hộp trong ba lượt đã chỉnh. Hai
 
 [CSV kiểm tra tầm với](../../results/day08/reach.csv) lưu từng điểm từ lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-reach`. Các cột contact bằng 0 khi không ghi nhận tiếp xúc của robot với vật tương ứng trong lượt. Tại điểm sát hộp, trung điểm ngón thấp hơn đích 13,22 mm và lệch theo X khoảng −9,52 mm. Góc nghiêng 60,37° cho thấy cần đánh giá hướng và độ sâu trước khi đóng kẹp. Ba lượt độc lập chưa chứng minh có quỹ đạo liên tục không va chạm.
 
+## 6. Thực nghiệm tích hợp và phân tích sai số
+
 ### Gắp–đặt bằng kịch bản và kiểm tra sau khi nhả
+
+Trong phép thử chỉ ràng buộc XYZ ở gần hộp, nghiệm IK có phần dư 0,299 mm nhưng trung điểm má kẹp sau vật lý lệch 16,297 mm và trục tiếp cận nghiêng 60,37° so với phương thẳng đứng hướng xuống. Một điểm trong không gian cho phép nhiều hướng cổ tay. Vì vậy, chỉ giảm phần dư vị trí không bảo đảm hai má kẹp nằm đúng hai bên hộp.
+
+Sau khi điều chỉnh, phép thử độc lập tại tâm hộp cho sai số 0,439 mm, góc nghiêng 0,05° và khe hở với bàn 23,00 mm. Độ cao đích, ràng buộc hướng và bù trọng lực đều thay đổi giữa hai cấu hình. Chưa thể tách riêng đóng góp của từng yếu tố.
 
 Bổ sung ràng buộc hướng xuống với yaw +90° và bù trọng lực tĩnh cho position actuator. Chín pha nối tiếp dùng nội suy lệnh khớp. Hộp chuyển động tự do nhờ tiếp xúc và ma sát. Cả hai lượt chấm từ reset (headless và Viewer) đạt trên cùng một bố trí. Đáy hộp cách bàn 114,282 mm cuối pha nâng, vượt mốc 50 mm.
 
 Để xét cả hộp khi xoay, lấy trị tuyệt đối từng phần tử ma trận quay nhân với vector nửa kích thước hộp. Kết quả là nửa độ rộng theo từng trục world. Trừ phần này khỏi khoảng cách từ tâm tới biên gần nhất cho khoảng dư nhỏ nhất 28,580 mm. Trong 2 giây sau khi rút tay, kiểm tra mỗi 1 ms rằng hộp chỉ chạm bàn, nằm trọn trong đích và lệch tối đa 1 mm, 1° so với tư thế đầu khoảng đo. Đây là baseline vật lý cho bố trí cố định. Chưa đánh giá khả năng thích ứng với vị trí mới hay hiệu quả mimic.
+
+Khi điều khiển liên tục, bộ điều khiển chờ sai số vị trí dưới 3 mm trong 0,1 s sau nội suy. Pha đóng yêu cầu cả hai má tiếp xúc với hộp trong 0,3 s. Trong phép thử lỗi giữ kẹp mở, hệ thống dừng tại pha đóng sau 1,50 s. Điều này giúp phân biệt lỗi tiếp xúc với lỗi đưa tay đến đích.
+
+| Thời điểm trong lượt | Quan sát | Ý nghĩa |
+|---|---|---|
+| 4,39 s | Hai má tiếp xúc, khe 59,48 mm | Đã kẹp quanh hộp, cần kiểm tra tiếp khi nâng |
+| 5,68 s | Đáy hộp cách bàn 114,282 mm | Vượt tiêu chí nâng ít nhất 50 mm |
+| 7,37 s | Đáy hộp cách bàn 114,373 mm | Hộp vẫn được giữ khi chuyển tới đích |
+| 9,53 s | Không còn tiếp xúc giữa má kẹp và hộp | Đã nhả vật |
+| 10,62–12,62 s | Hộp chỉ tiếp xúc với bàn, cách biên đích gần nhất 28,580 mm | Đạt điều kiện nằm trọn trong đích và ổn định |
+
+### Đáp ứng với luồng HandCommand giả lập
+
+Mẫu đầu đặt mốc tay tại (0,04 | −0,02 | 0,54) m và giữ độ mở 0,65. Từ đích ban đầu (0,32 | −0,16 | 0,409892) m, tay giả lần lượt đi sang phải, lên trên rồi ra xa camera, mỗi đoạn 80 mm. Với tỷ lệ 0,5, đích dịch lần lượt −40 mm theo Y, +40 mm theo Z và +40 mm theo X của hệ world. Sai số FK sau mỗi đoạn là 0,32, 0,86 và 0,38 mm. Đây là sai số tại ba điểm cuối, chưa phản ánh sai số cực đại dọc quỹ đạo hay sai số đo bàn tay.
+
+Trong 305 mẫu nhận được, 299 mẫu tạo lệnh mới, ba mẫu đặt hoặc đặt lại mốc và ba mẫu kiểm tra mất dấu, quá hạn 250 ms hoặc IK không hội tụ. Cả ba ca lỗi đều giữ đích cùng lệnh kẹp trước đó. Khi thử đóng và mở trong không khí, khe đo được lần lượt là 0,05 và 138,36 mm.
+
+| Điều kiện chạy | Mẫu nhận/s | Bước vật lý/s | Tỷ số thời gian mô phỏng/thực | Nhận đến áp lệnh, trung vị / p95 (ms) |
+|---|---:|---:|---:|---:|
+| Không mở cửa sổ | 29,14 | 1.000,0 | 1,000 | 3,045 / 3,796 |
+| Có Viewer | 29,09 | 998,3 | 0,998 | 3,426 / 5,466 |
+
+Chuỗi có khoảng ngắt chủ động để thử mất tín hiệu. Độ trễ trên đo từ lúc phần mềm nhận mẫu đến khi ghi lệnh mới vào `ctrl`. Phép đo chưa bao gồm thu ảnh, suy luận landmark hay chuyển động cơ học sau lệnh. Các lượt trên chạy riêng với lượt ghi RGB.
 
 ### Đồng bộ trạng thái, lệnh và ảnh mô phỏng
 
 Với HandCommand giả lập, mỗi 100 bước vật lý ghi một RobotSample. Trạng thái được đọc trước khi ghi ctrl, ảnh được render trước bước vật lý kế tiếp. Đã đọc lại 105 mẫu, ba chuỗi thời gian tăng và đúng thứ tự kênh. Ở bước 8200, góc kẹp đo được −0,17568 rad, vận tốc +0,67635 rad/s và lệnh −0,06443 rad. Ảnh RGB[52] thể hiện kẹp đang đóng. Khoảng cách giữa hai góc phản ánh chuyển động đang diễn ra.
 
 Ở 320×180, tắt bóng đổ giảm p95 từ quan sát đến hoàn tất RGB từ 143,54 xuống 52,18 ms trong hai lượt thử EGL. Tốc độ trung bình đạt thời gian thực nhưng từng lần render vẫn có thể kéo dài hơn chu kỳ phát lệnh 33,3 ms. Chưa đo trễ camera thực.
+
+### Phân tích lại bản ghi 105 mẫu
+
+Bản ghi dùng bước vật lý 1 ms. Mẫu đầu ở bước 3000 sau khi cảnh ổn định và kẹp tới mốc. Mẫu cuối ở bước 13400. Khoảng cách giữa hai mẫu liên tiếp đúng 100 bước, tương ứng 10 Hz trong thời gian mô phỏng. Mỗi hàng chứa tám kênh theo thứ tự J1–J7 phải rồi khớp kẹp thứ nhất. Tệp lưu cả tên khớp và actuator để đối chiếu với model.
+
+| Mẫu RGB | Bước vật lý | Góc kẹp đo được (rad) | Lệnh kẹp (rad) | Diễn giải |
+|---:|---:|---:|---:|---|
+| 0 | 3000 | −0,50722 | −0,51051 | Giữ độ mở ban đầu |
+| 52 | 8200 | −0,17568 | −0,06443 | Kẹp đang đóng |
+| 104 | 13400 | −0,78088 | −0,78540 | Kẹp gần giới hạn mở |
+
+Trên toàn đoạn, căn trung bình bình phương của chênh lệch giữa lệnh và góc đo được ở kẹp là 0,04882 rad, giá trị tuyệt đối lớn nhất là 0,18980 rad. Hai đại lượng mô tả chênh lệch tức thời khi hệ thống đang chuyển động. Không thể diễn giải chúng thành sai số của cảm biến vì lệnh mới chưa có thời gian tác động tại thời điểm quan sát.
+
+Để kiểm tra khả năng ghi liên tục, tác giả tính khoảng thời gian từ `t_obs` đến `t_rgb` trên từng hàng bằng đồng hồ monotonic của máy. Ở lượt tắt bóng đổ, khoảng này từ 39,64 đến 127,21 ms, trung vị 44,28 ms. Cả 105 lần đều dài hơn chu kỳ 33,33 ms của nguồn lệnh danh định 30 Hz. Trong khi đó khoảng cách giữa hai lần đọc trạng thái liên tiếp trên đồng hồ máy dao động từ 66,13 đến 134,20 ms.
+
+Sự khác biệt trên giải thích vì sao tốc độ mô phỏng trung bình có thể đạt thời gian thực nhưng nhịp nhận dữ liệu vẫn không đều. Nguồn giả lập phát theo bước mô phỏng, còn camera thật có thể phát khung hình khi bộ ghi vẫn đang xử lý ảnh trước. Cần đo số khung bị bỏ qua và tuổi lệnh khi tích hợp camera. Bản ghi 10 Hz cũng không chứa mọi lần thay đổi lệnh ở 30 Hz, nên chưa đủ để tái hiện chính xác toàn bộ chuỗi điều khiển.
+
+## 7. Kiểm tra đầu vào camera và thiết kế thực nghiệm thị giác
 
 ### Thử nghiệm ảnh màu trên webcam laptop
 
@@ -408,7 +489,29 @@ Thời gian xử lý tính trên cả frame không có kết quả, không gồm
 
 Ưu tiên MediaPipe cho thử nghiệm chụm ngón vì có cả đầu ngón cái lẫn ngón trỏ và duy trì kết quả trong hai chu kỳ. AprilTag cho thời gian xử lý ngắn hơn và được giữ làm đối chứng hình học. Hai nguồn đo trên hai vật khác nhau, chưa có thẻ gắn cố định trên mu tay để bù lệch đến tâm lòng bàn tay. Chưa kết luận về sai số XYZ hoặc tỷ lệ gắp thành công.
 
-### Nhận diện chụm ngón và khôi phục sau mất dấu
+Các phép thử dưới đây là đề xuất để hoàn tất nhánh Vision của [kế hoạch mười ngày đầu](ROADMAP.md). Chưa có kết quả đo trên D415. Mục đích là xác định sai số xuất hiện ở camera, ở ánh xạ tọa độ hay ở bộ điều khiển.
+
+### 7.1. Phương án mở rộng khi có camera RGB-D
+
+Căn ảnh độ sâu theo ảnh màu và ghi rõ độ phân giải, thông số nội tại, đơn vị depth, FPS quan sát được và tỷ lệ pixel thiếu độ sâu trong vùng tay. Với MediaPipe, chọn trước một định nghĩa tâm lòng bàn tay dùng nhất quán giữa các lượt. Lấy trung vị độ sâu hợp lệ quanh điểm đó và loại mẫu nếu vùng đo không đủ dữ liệu. Với AprilTag, đo kích thước thẻ và phần lệch từ tâm thẻ đến cùng điểm đại diện. Khi xoay cổ tay, phải xoay cả vector lệch này. Nếu bỏ qua, hai phương pháp có thể cho kết quả khác nhau ngay cả khi cùng đo đúng vị trí riêng của chúng.
+
+Đặt các điểm chuẩn trên bàn và đo thêm ở nhiều độ cao. Dùng một tập để xác định phép đổi hệ trục và một tập riêng để đánh giá. Báo khoảng cách Euclid giữa vị trí ước lượng và vị trí chuẩn bằng mm trước khi nhân tỷ lệ điều khiển. Khi đánh giá robot, đối chiếu FK với đích đã nhân tỷ lệ. Cách tách này tránh quy sai số do chủ đích thu nhỏ chuyển động cho camera.
+
+### 7.2. So sánh bộ theo dõi và bộ lọc
+
+Cho hai bộ theo dõi xử lý cùng chuỗi ảnh đã được phép sử dụng. Giữ nguyên đường đi, số lần lặp, điểm kiểm tra và tín hiệu chụm ngón. Đánh giá riêng các đoạn đứng yên, chuyển động chậm, nhanh, bị che khuất và xuất hiện lại. So sánh tín hiệu thô với One Euro Filter trên cùng chuỗi XYZ. Chọn cấu hình trên tập hiệu chỉnh rồi mới đánh giá trên tập kiểm tra.
+
+| Đại lượng | Cách tính đề xuất | Câu hỏi cần trả lời |
+|---|---|---|
+| Sai số 3D (mm) | Trung vị và p95 khoảng cách tới điểm chuẩn độc lập | Tâm tay có được định vị đúng không? |
+| Độ rung (mm) | Căn trung bình bình phương khoảng cách tới vị trí trung bình khi đứng yên | Bộ lọc làm giảm rung bao nhiêu? |
+| Tỷ lệ mất dấu | Số frame không có XYZ hợp lệ chia cho tổng frame nhận được | Phương pháp nào dễ bị che khuất hơn? |
+| Trễ khi chuyển động (ms) | So thời điểm tín hiệu thô và đã lọc đi qua cùng mốc trên cùng chiều chuyển động | Mức giảm rung phải đánh đổi bao nhiêu độ trễ? |
+| Tuổi lệnh (ms) | Hiệu giữa thời điểm áp lệnh và lúc nhận đúng frame nguồn trên cùng đồng hồ | Khi ghi RGB, lệnh có bị trễ quá ngưỡng không? |
+
+Khi báo cáo sai số, cần công bố cả số mẫu hợp lệ và tổng số mẫu. Nếu chỉ xét những frame dễ nhận dạng, một phương pháp mất dấu thường xuyên vẫn có thể cho sai số trung vị thấp.
+
+### 7.3. Nhận diện chụm ngón và khôi phục sau mất dấu
 
 [Bộ nhận diện](../../tools/openarm/pinch.py) chia khoảng cách hai đầu ngón cái và trỏ (4–8) cho khoảng cách hai gốc ngón trỏ và út (5–17) trong ảnh. Bỏ mẫu nếu mất tay hoặc bề rộng dưới 25 px tại độ phân giải 640 × 480. Tỷ số giảm ảnh hưởng của khoảng cách tới camera nhưng vẫn nhạy với tư thế xoay tay.
 
@@ -418,17 +521,20 @@ Ba chu kỳ độc lập với tập hiệu chỉnh gồm sáu pha dài 3 giây,
 
 **Kiểm tra tiếp theo.** Thử giữ cổ tay đứng yên trong khi chụm và mở ngón, sau đó lặp lại khi di chuyển. Đếm riêng lần đóng nhầm, mở nhầm, mất tín hiệu ngón và dịch chuyển ngoài ý muốn của tâm tay. Khi che tay rồi đưa lại, kiểm tra đích và độ mở ngay trước mất dấu và ở mẫu hợp lệ đầu tiên sau phục hồi. Không suy ra độ chính xác nhận diện ngón từ kết quả đóng mở bằng lệnh giả lập.
 
-## 6. Kết luận
+## 8. Kết luận và giới hạn
 
-Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).
+Trong phạm vi mười ngày đầu, dự án đã kiểm chứng điều khiển tay phải Pedestal, gắp–đặt bằng tiếp xúc và đồng bộ ảnh với trạng thái, lệnh. Hai lượt thành công ở một bố trí chứng minh kịch bản có thể hoàn tất nhiệm vụ trong cảnh đó. Chưa có cơ sở để ước lượng tỷ lệ thành công khi thay đổi vị trí vật hoặc chuyển quyền điều khiển cho người.
+
+Câu hỏi còn mở là liệu người dùng có thể điều khiển kẹp chỉ bằng chuyển động bàn tay với độ chính xác và độ trễ đủ để gắp vật. Cần hoàn thành các phép đo ở mục 7 trước khi chọn tracker. Dữ liệu Cell, lượt chạy bằng kịch bản và tín hiệu giả lập đều được loại khỏi mục tiêu 20 trình diễn thành công do người thực hiện. Chưa đánh giá mô hình học bắt chước hay khả năng chuyển sang robot thật. [Quy ước kỹ thuật](CONTRACT.md) quy định cách ghi nhận các lượt thử chính thức.
 
 ## Phụ lục A. Môi trường và cách tái hiện
 
-Môi trường nghiệm thu gồm Ubuntu 24.04.5 x86_64, Intel Core i5-1240P, Python 3.12.3, FFmpeg 6.1.1, NumPy 2.2.6, PyArrow 21.0.0, LeRobot 0.7.1, PyTorch 2.9.1+cpu, torchvision 0.24.1+cpu, TorchCodec 0.9.1 và datasets 5.0.1. PyArrow được nâng từ 20 lên 21 để đáp ứng nhóm phụ thuộc `lerobot[dataset]`. Tham khảo [cách thiết lập](../../README.md) và [tệp phụ thuộc CPU](../../tools/openarm/requirements-day01.txt).
+Môi trường thử nghiệm gồm MuJoCo 4.2.0, openarm-mujoco 3.1.0, Ubuntu 24.04.5 x86_64, Intel Core i5-1240P, Python 3.12.3, FFmpeg 6.1.1, NumPy 2.2.6, PyArrow 21.0.0, LeRobot 0.7.1, PyTorch 2.9.1+cpu, torchvision 0.24.1+cpu, TorchCodec 0.9.1 và datasets 5.0.1. PyArrow được nâng từ 20 lên 21 để đáp ứng nhóm phụ thuộc `lerobot[dataset]`. Tham khảo [cách thiết lập](../../README.md) và [tệp phụ thuộc CPU](../../tools/openarm/requirements-day01.txt).
 
 Từ thư mục gốc của repo, chạy các lệnh sau với môi trường đã cài đặt. Nếu chưa có dữ liệu, bỏ `--offline` ở lần đọc đầu tiên để tải các tệp cần thiết. Bộ đọc giả định một lượt nằm trọn trong một tệp Parquet và giới hạn tải 32 MB mỗi tệp dữ liệu.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python -m pip check
 .venv/bin/python tools/openarm/preflight.py --lerobot-cpu
 .venv/bin/python tools/openarm/day01.py --episode 0 --offline
@@ -455,7 +561,44 @@ Lần chạy ngoại tuyến trong thư mục tạm chỉ dùng bản sao metada
 Dùng môi trường CPU hiện có với NumPy 2.2.6 và Matplotlib 3.10.8. Chạy từ gốc repo.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/retargeting.py
 .venv/bin/python -m unittest discover -s tests -v
 MPLCONFIGDIR=results/matplotlib .venv/bin/python tools/openarm/plot_retargeting.py
+```
+
+### Tái hiện điều khiển và đọc lại bản ghi
+
+Các lệnh dưới đây sử dụng môi trường đã cài đặt theo [README](../../README.md). Lệnh cuối cần bản ghi cục bộ. Nếu chưa có tệp, chạy lệnh tạo bản ghi bên dưới trước khi đọc.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/view_pedestal.py --check-waypoints
+.venv/bin/python tools/openarm/view_pedestal.py --check-pick
+.venv/bin/python tools/openarm/view_pedestal.py --check-stream
+.venv/bin/python tools/openarm/view_pedestal.py --check-mimic
+.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic
+```
+
+Lệnh sau **ghi đè** bản thử `results/day10/synthetic.npy`. Thời gian xử lý phụ thuộc tải máy, vì vậy các phân vị có thể thay đổi giữa các lượt.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+MUJOCO_GL=egl .venv/bin/python tools/openarm/view_pedestal.py --record-mimic
+```
+
+Để tính lại các chỉ số ở mục 6 trên bản ghi đang có, chạy đoạn sau mà không cần tạo lượt mới.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python - <<'PYTHON'
+import numpy as np
+a = np.load("results/day10/synthetic.npy", allow_pickle=False)
+gap = a["action"][:, 7] - a["qpos"][:, 7]
+delay = 1000 * (a["t_rgb"] - a["t_obs"])
+print("Grip RMS, max (rad)", np.sqrt(np.mean(gap**2)), np.abs(gap).max())
+print("Observation to RGB (ms)", np.percentile(delay, [0, 50, 95, 100]))
+print("Over 1/30 s", np.count_nonzero(delay > 1000/30), len(a))
+print("Observation interval (ms)", np.percentile(1000*np.diff(a["t_obs"]), [0, 100]))
+PYTHON
 ```

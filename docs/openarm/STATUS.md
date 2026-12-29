@@ -1,6 +1,8 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
 
-## Day 10 · Hoàn thành 3/3 bước · Ghép hệ thống
+## Day 10 · Hoàn thành 3/3 bước ghép hệ thống với tín hiệu giả lập
+
+**Đối chiếu phạm vi mười ngày đầu.** [Báo cáo, mục 6–8](REPORT.md#6-thực-nghiệm-tích-hợp-và-phân-tích-sai-số) tách kết quả mô phỏng khỏi nhánh Vision chưa hoàn tất. Chạy lại phép tính ở phụ lục A trên bản ghi cũ cho trung vị từ quan sát đến hoàn tất RGB 44,28 ms, 105/105 mẫu vượt 33,33 ms. Nguồn chính hiện là webcam RGB. D415 là hướng mở rộng. Xem kết quả nhận diện ở Day 04.
 
 ### Bước 1 · Giao diện Vision → Robotics
 
