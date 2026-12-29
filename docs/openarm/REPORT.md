@@ -272,6 +272,24 @@ Viewer hiển thị bảy mẫu tính trước với tỷ lệ 1. X và Y giữ 
 
 Nhất đã kiểm tra Viewer trên Ubuntu. Phép thử với phím 4 yêu cầu Z = 627 mm và cho đích 577 mm. Chênh lệch 50 mm do cắt biên theo cấu hình. Khi kết nối Vision, cần dùng các điểm kiểm tra độc lập với tập hiệu chuẩn để đo sai số camera theo mm. [Bảng đối chiếu sáu hướng và lệnh chạy lại](STATUS.md).
 
+### Jacobian vị trí của site phải tại home
+
+Dùng `mj_jacSite` cho `right_ee_control_point` trong hệ world của marker. Tra `dofadr` theo tên J1–J7 lấy cột 9–15 từ ma trận 3 × 18. Cả bảy cột khớp với đạo hàm xấp xỉ bằng sai phân trung tâm FK ở ±0,00001 rad, dung sai tuyệt đối 10⁻⁸ m/rad.
+
+Với J1 tăng 0,5° trên MjData riêng, JΔq dự đoán (1,919863 | 0 | 1,884956) mm. FK cho (1,911614 | 0 | 1,893309) mm. Độ lớn chênh lệch 0,011740 mm phản ánh xấp xỉ tuyến tính tại home. Chưa chạy vật lý hay giải IK trong phép thử. Tái hiện bằng `.venv/bin/python tools/openarm/view_pedestal.py --check-jacobian`.
+
+### IK vị trí cho đích nâng 30 mm
+
+Damped Least Squares dùng λ = 0,02, giới hạn mỗi khớp 2° mỗi vòng, tối đa 100 vòng và ngưỡng 0,5 mm. Nghiệm thử trong MjData riêng, giới hạn theo cả joint và actuator. Mũi tên Day 06 chỉ minh họa hướng tiếp cận. Hướng thực của kẹp được phép thay đổi.
+
+Đích world (0,216 | −0,1525 | 0,507) m. Sau 4 vòng, sai số FK 0,0735 mm. Đặt J1 tới 0,5294° và J4 tới 97,4378° qua actuator vị trí, giữ các lệnh khác tại home. Sai số XYZ đo sau 0,1 / 0,5 / 1 s lần lượt 2,873 / 9,441 / 9,445 mm. Vị trí cuối (0,2129632 | −0,1524914 | 0,4980567) m. Ngưỡng hội tụ áp dụng cho nghiệm động học. Chưa xác định riêng nguyên nhân sai lệch khi chạy vật lý.
+
+### So sánh ba đích IK trong MuJoCo
+
+[Log kiểm chứng](../../results/day07/ik.csv) ghi tọa độ world theo mét và khoảng cách Euclidean theo mm. Mỗi ca reset home rồi chạy vật lý 1 giây. Tại home, sai số động học ban đầu bằng 0 nhưng khoảng cách sau 1 giây là 10,090 mm. Với lệnh nâng 30 mm, Z cuối đạt 498,057 mm, cao hơn 21,057 mm so với home lúc reset và cao hơn 30,165 mm so với lượt giữ home ở cùng thời điểm. Sai số XYZ tuyệt đối so với đích vẫn là 9,445 mm.
+
+Đích cao hơn home 1,5 m bị từ chối sau 100 vòng. Phần dư 889,4022 mm thuộc cấu hình thử cuối cùng, không được đưa vào actuator. Robot giữ lệnh home nên cách đích bị từ chối 1.509,114 mm sau 1 giây. Một lần thử bổ sung với lệnh nâng đã được đặt cũng xác nhận ctrl không đổi. Kiểm thử này xác nhận cơ chế giữ lệnh, chưa đánh giá tránh va chạm.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).

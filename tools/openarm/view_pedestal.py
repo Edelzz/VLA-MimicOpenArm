@@ -251,6 +251,52 @@ def check_controls(model, data):
     print(f"PASS J1-J7 +/-2 deg, gripper and resets: {path}")
 
 
+def check_jacobian(model, data):
+    """Compare the linear position prediction at home with FK on scratch data."""
+    import numpy as np
+
+    site = model.site("right_ee_control_point").id
+    joints = [model.joint(f"openarm_right_joint{i}") for i in range(1, 8)]
+    dofs = [int(j.dofadr[0]) for j in joints]
+    origin = data.site_xpos[site].copy()
+    full = np.zeros((3, model.nv))
+    mujoco.mj_jacSite(model, data, full, None, site)
+    jac = full[:, dofs]
+    print("Home / Day 06 marker frame: world XYZ (m)", origin.round(7))
+    print(f"J1-J7 DoF columns: {dofs} | {full.shape} -> {jac.shape}")
+    print("Position Jacobian (m/rad), rows X Y Z:")
+    for axis, row in zip("XYZ", jac):
+        print(axis, " ".join(f"{v:+.6f}" for v in row))
+
+    scratch = mujoco.MjData(model)
+
+    def fk_offset(joint, radians):
+        scratch.qpos[:] = data.qpos
+        scratch.joint(joint.name).qpos[0] += radians
+        mujoco.mj_forward(model, scratch)
+        return scratch.site_xpos[site].copy() - origin
+
+    # Central differences independently validate the order and sign of all columns.
+    eps = 1e-5
+    for i, joint in enumerate(joints):
+        slope = (fk_offset(joint, eps) - fk_offset(joint, -eps)) / (2 * eps)
+        np.testing.assert_allclose(jac[:, i], slope, atol=1e-8, rtol=0)
+
+    dq = np.zeros(7)
+    dq[0] = math.radians(0.5)
+    predicted = jac @ dq
+    actual = fk_offset(joints[0], dq[0])
+    error_mm = np.linalg.norm(actual - predicted) * 1000
+    print(f"J1 +0.5 deg ({dq[0]:.8f} rad), scratch FK only")
+    print("J @ dq (mm):", (predicted * 1000).round(6))
+    print("FK delta (mm):", (actual * 1000).round(6))
+    print("FK XYZ (m):", (origin + actual).round(7))
+    print(f"Linearization error: {error_mm:.6f} mm")
+    for field in ("qpos", "qvel", "ctrl", "time"):
+        np.testing.assert_array_equal(getattr(data, field), getattr(model.key("home"), field))
+    print("PASS 7/7 Jacobian columns, simulation unchanged at home")
+
+
 def check_fk(model, data):
     """Compare the named control site and fingertip geom origins in world metres."""
     import numpy as np
@@ -483,9 +529,151 @@ def marker_viewer(model, data, home, cases):
             time.sleep(1/60)
 
 
+def solve_xyz(model, data, target, *, max_steps=100, tolerance=0.0005, damping=0.02):
+    """Position-only DLS in world metres. Never change the live simulation."""
+    import numpy as np
+
+    site = model.site("right_ee_control_point").id
+    joints = [model.joint(f"openarm_right_joint{i}") for i in range(1, 8)]
+    motors = [model.actuator(f"right_joint{i}_ctrl") for i in range(1, 8)]
+    q = [j.qposadr[0] for j in joints]
+    dofs = [j.dofadr[0] for j in joints]
+    ids = [a.id for a in motors]
+    low = np.maximum(model.jnt_range[[j.id for j in joints], 0], model.actuator_ctrlrange[ids, 0])
+    high = np.minimum(model.jnt_range[[j.id for j in joints], 1], model.actuator_ctrlrange[ids, 1])
+    trial = mujoco.MjData(model)
+    trial.qpos[:] = data.qpos
+    trial.qpos[q] = np.clip(trial.qpos[q], low, high)
+    full = np.empty((3, model.nv))
+    for step in range(max_steps + 1):
+        mujoco.mj_forward(model, trial)
+        error = target - trial.site_xpos[site]
+        distance = np.linalg.norm(error)
+        if distance <= tolerance:
+            command = data.ctrl.copy()
+            command[ids] = trial.qpos[q]
+            return command, step, distance
+        if step == max_steps or not np.isfinite(distance):
+            break
+        mujoco.mj_jacSite(model, trial, full, None, site)
+        jac = full[:, dofs]
+        dq = jac.T @ np.linalg.solve(jac @ jac.T + damping**2 * np.eye(3), error)
+        dq *= math.radians(2) / max(math.radians(2), np.max(np.abs(dq)))
+        trial.qpos[q] = np.clip(trial.qpos[q] + dq, low, high)
+    return None, step, distance
+
+
+def run_ik(model, data, show, lift_only=False):
+    import numpy as np
+
+    site = data.site("right_ee_control_point")
+    home = site.xpos.copy()
+    targets = {"home": home, "lift": home + [0, 0, .03], "far": home + [0, 0, 1.5]}
+    right = [model.actuator(f"right_joint{i}_ctrl").id for i in range(1, 8)]
+    fixed = np.delete(np.arange(model.nu), right)
+
+    def display(window, target):
+        with window.lock():
+            window.user_scn.ngeom = 0
+            draw_marker(window.user_scn, site.xpos, target)
+        window.sync()
+
+    def attempt(name, window=None):
+        target = targets[name]
+        previous = data.ctrl.copy()
+        command, steps, error = solve_xyz(model, data, target)
+        ok = command is not None
+        print(f"{name}: target world (m) {target.round(7)}, iterations={steps}, "
+              f"FK residual={error*1000:.4f} mm")
+        if ok:
+            np.testing.assert_array_equal(command[fixed], model.key("home").ctrl[fixed])
+            data.ctrl[:] = command
+            print("Right targets (deg):", np.degrees(command[right]).round(4))
+        else:
+            print("IK FAILED: keeping last valid controls", flush=True)
+        applied = command if ok else previous
+        start = time.monotonic()
+        for i in range(100):
+            mujoco.mj_step(model, data, nstep=round(.01 / model.opt.timestep))
+            mujoco.mj_forward(model, data)
+            if i in (9, 49, 99):
+                gap = np.linalg.norm(target - site.xpos)
+                print(f"t={data.time:.3f}s FK measured (m) {site.xpos.round(7)}, "
+                      f"error={gap*1000:.3f} mm", flush=True)
+            if window is not None:
+                if not window.is_running():
+                    return
+                display(window, target)
+                time.sleep(max(0., start + (i+1)*.01 - time.monotonic()))
+        np.testing.assert_array_equal(data.ctrl, applied)
+        if not ok:
+            print("PASS previous controls unchanged", flush=True)
+        return [name, int(ok), steps, *target, error*1000, *site.xpos, gap*1000]
+
+    if not show:
+        if lift_only:
+            attempt("lift")
+            return
+        rows = []
+        for name in targets:
+            reset_home(model, data)
+            row = attempt(name)
+            if row[1] != (name != "far") or not np.isfinite(row[2:]).all():
+                raise AssertionError(name)
+            rows.append(row)
+        # Also test rejection with a non-home command already active.
+        reset_home(model, data)
+        valid, _, _ = solve_xyz(model, data, targets["lift"])
+        data.ctrl[:] = valid
+        if attempt("far")[1]:
+            raise AssertionError("Far target accepted")
+        path = Path(__file__).resolve().parents[2] / "results/day07/ik.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", newline="") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(["case", "converged", "iterations", "target_x_m", "target_y_m",
+                             "target_z_m", "fk_residual_mm", "actual_x_m", "actual_y_m",
+                             "actual_z_m", "distance_after_1s_mm"])
+            writer.writerows(rows)
+        print("PASS 3 cases + hold after valid lift:", path)
+        return
+
+    import mujoco.viewer as viewer
+    keys = SimpleQueue()
+    print("0 reset | 1 lift | 2 home | 3 far (hold current command)", flush=True)
+    with viewer.launch_passive(model, data, key_callback=keys.put,
+                               show_left_ui=False, show_right_ui=False) as window:
+        def focus(far):
+            with window.lock():
+                window.cam.lookat[:] = home + [0.035, 0., .7 if far else .03]
+                window.cam.azimuth, window.cam.elevation = 90, -15
+                window.cam.distance = 2.7 if far else .52
+
+        focus(False)
+        display(window, targets["lift"])
+        while window.is_running():
+            if not keys.empty():
+                key = keys.get()
+                if ord("0") <= key <= ord("3"):
+                    focus(key == ord("3"))
+                    if key != ord("3"):
+                        reset_home(model, data)
+                    if key == ord("0"):
+                        display(window, home)
+                    else:
+                        attempt({"1": "lift", "2": "home", "3": "far"}[chr(key)], window)
+            else:
+                window.sync()
+                time.sleep(1/60)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check-ik", action="store_true", help="Validate three IK cases and save CSV")
+    modes.add_argument("--ik-lift", action="store_true", help="Replay the 3 cm lift in Viewer")
+    modes.add_argument("--check-lift", action="store_true", help="Measure 3 cm lift without Viewer")
+    modes.add_argument("--check-jacobian", action="store_true", help="Compare right site Jacobian with FK")
     modes.add_argument("--markers", action="store_true", help="Inspect synthetic FK and target markers")
     modes.add_argument("--check-markers", action="store_true", help="Test marker samples without Viewer")
     modes.add_argument("--check-axes", action="store_true", help="Check synthetic XYZ axis mapping")
@@ -500,6 +688,12 @@ def main():
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
     model, data = load_home()
+    if args.ik_lift or args.check_lift or args.check_ik:
+        run_ik(model, data, args.ik_lift, args.check_lift)
+        return
+    if args.check_jacobian:
+        check_jacobian(model, data)
+        return
     if args.markers or args.check_markers:
         home, cases = marker_cases(model, data)
         if args.markers:
