@@ -6,7 +6,9 @@
 
 The goal is to track an operator’s hand with an Intel RealSense D415 and use the right arm and gripper of an OpenArm 2.0 Pedestal to pick up and place a cube in MuJoCo. The left arm stays at its home position. The demonstrations will support future research on vision-language-action (VLA) models.
 
-> **Available now** · Explore a LeRobot dataset on CPU without a D415 or an NVIDIA GPU. Pedestal control and live camera capture are planned. This project is simulation-only. Do not connect to CAN, launch hardware drivers, or send commands to a physical robot.
+**Available now** · Run scripted pick-and-place, drive the arm with synthetic hand motion, and record RGB images alongside robot states and commands. All three run in MuJoCo on an Intel Iris Xe laptop without a D415 or CUDA.
+
+> **Simulation only.** Live camera input is pending. The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
 
 Project documents in Vietnamese · [Status](docs/openarm/STATUS.md) · [Four-week roadmap](docs/openarm/ROADMAP.md) · [Research report](docs/openarm/REPORT.md) · [Interface specifications](docs/openarm/CONTRACT.md)
 
@@ -14,23 +16,100 @@ Project documents in Vietnamese · [Status](docs/openarm/STATUS.md) · [Four-wee
 
 [Cell episode 0 statistics for 16 channels (CSV)](results/day01/episode-0-stats.csv) · [3D retargeting with synthetic hand motion](results/day02/retargeting-3d.png)
 
-## Run the sample
+## Run OpenArm in MuJoCo
+
+The examples use the development machine’s checkout path. Adjust it to match your local copy. If you already have the Day 03–10 environment, skip to the demos.
+
+### First install on Ubuntu 24.04
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install python3.12-venv libgl1 libegl1
+python3.12 -m venv .venv
+.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0
+.venv/bin/python -m pip check
+```
+
+### Viewer demos
+
+Choose one command at a time. Close the window and rerun the command to start over.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/view_pedestal.py --pick
+```
+
+Replace `--pick` with a mode from the [simulation script](tools/openarm/view_pedestal.py).
+
+| Viewer | Headless | What to look for |
+|---|---|---|
+| `--pick` | `--check-pick` | The right arm moves a 6 cm cube to the green zone, releases it and retreats. Allow 2 seconds for the stability check. |
+| `--mimic` | `--check-mimic` | Synthetic hand motion drives the arm. The orange arrow marks the target and the cyan ring marks the jaw midpoint. |
+| `--waypoints` | `--check-waypoints` | Keys 1–5 test individual open-gripper poses. Press 0 to reset. |
+
+**Results on one fixed layout.** The script passed both scored runs. The cube cleared the table by 114.28 mm at the end of the lift. After release the entire cube was inside the goal with 28.58 mm to spare at the nearest edge. These trials are excluded from the 20 hand-guided demonstrations.
+
+### Record and inspect synthetic data
+
+The recording command replaces the local test file `results/day10/synthetic.npy`. To inspect an existing recording, enter the repo and run only the last two commands.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+MUJOCO_GL=egl .venv/bin/python tools/openarm/view_pedestal.py --record-mimic
+.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic
+xdg-open results/day10/preview.png
+```
+
+The reference run produced **105 samples at 10 Hz of simulation time**. Each [RobotSample](tools/openarm/interfaces.py) pairs a 320 × 180 RGB image with `qpos`, `qvel` and `action` at the same `sim_step`. The eight channels are right J1–J7 followed by the gripper. At sample 52 the measured gripper angle was −0.17568 rad and the command was −0.06443 rad. The gripper was closing.
+
+### Quick checks
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python tools/openarm/view_pedestal.py --check-stream
+.venv/bin/python tools/openarm/view_pedestal.py --check-pick
+```
+
+Look for `OK`, `PASS 9 synthetic commands` and `PASS scripted baseline`. If the Viewer fails to open, use these commands to test physics separately. RGB recording still requires working EGL support.
+
+## Architecture and remaining work
+
+```mermaid
+flowchart TD
+    H["Synthetic hand motion"] -->|HandCommand| M
+    D["D415 · RGB and depth"] -.-> T["Track the hand and detect pinching"]
+    T -. HandCommand .-> M["Map coordinates and enforce workspace limits"]
+    M --> K["Inverse kinematics · Compute joint angles"]
+    K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
+    S -->|RobotSample| R["Record simulated images, states, actions, and timestamps"]
+    R -.-> O["OpenArm Dataset"]
+    O -.-> V["Validate the format and convert to LeRobot"]
+    O -.-> P["Replay actions in MuJoCo and compare outcomes"]
+```
+
+The D415 will capture the operator’s control signals. MuJoCo renders the robot’s visual observations. The [interface specifications](docs/openarm/CONTRACT.md) describe both messages, how to handle tracking loss, and how to synchronize timestamps.
+
+Dashed links show pending integration. The next tasks are D415 RGB and depth capture, MediaPipe versus AprilTag tracking, calibration and pinch detection. The local NumPy file tests synchronization. OpenArm Dataset export, replay and LeRobot conversion are pending.
+
+## Optional · Explore the OpenArm Cell LeRobot dataset
 
 Run all commands from the repository root. The tested environment uses Ubuntu 24.04 x86_64, Python 3.12.3, and FFmpeg 6.1.1. The [requirements file](tools/openarm/requirements-day01.txt) selects CPU builds of PyTorch for CPython 3.12 on Linux x86_64.
 
 ### 1. Set up the environment
 
-On a new machine, install the system tools and create a Python virtual environment. If your existing `.venv` already has the dependencies, skip to step 2.
+Reuse the `.venv` created in the MuJoCo section. If your existing `.venv` already has the dependencies, skip to step 2.
 
 ```bash
-sudo apt install python3.12-venv curl ffmpeg
-python3.12 -m venv .venv
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install curl ffmpeg
 .venv/bin/python -m pip install -r tools/openarm/requirements-day01.txt
 ```
 
 ### 2. Check the libraries
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python -m pip check
 .venv/bin/python tools/openarm/preflight.py --lerobot-cpu
 ```
@@ -47,12 +126,14 @@ CPU tensor test passed, torch.version.cuda = None
 The [inspection script](tools/openarm/day01.py) reads Parquet tables with PyArrow and extracts images with FFmpeg. The first run needs internet access to fetch metadata, tables, and the overhead camera video (`ceiling`) from [Enactic’s OpenArm 2 Cell dataset](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot).
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/day01.py --episode 0
 ```
 
 Once the files are in `results/day01/`, run the same inspection offline.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/day01.py --episode 0 --offline
 ```
 
@@ -63,6 +144,7 @@ Both a first download into an empty cache and an offline run have been verified.
 After generating the three PNG files in step 3, run the [offline check](tools/openarm/check_episode.py). It lists only the `ceiling` camera in a temporary metadata copy. Expect `PASS: 263 frames` after comparing indices, task, timestamps, state, action, and three images.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 ```
 
@@ -71,6 +153,7 @@ OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 [Analyze episode 0](tools/openarm/analyze_episode.py) from the cached Parquet files to measure position ranges and target-to-state differences for all 16 channels. The script writes `results/day01/episode-0-stats.csv`.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/analyze_episode.py
 ```
 
@@ -93,28 +176,13 @@ The Cell demonstrations use VR teleoperation and serve as a reference for the da
 After caching the files in step 3, build the [dashboard](tools/openarm/visualize_episode.py) and open `results/day01/episode-0.html` in a browser. Drag the timeline or click a plot to compare the camera preview with state (teal), action (dashed orange), and absolute difference (purple). Select the right gripper and jump to its peak difference at frame 190. The offline interface is in Vietnamese.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/visualize_episode.py
 ```
 
 If your terminal starts in your home directory, first switch to the repository root. On the development machine the command is `cd ~/Projects/VLA-MimicOpenArm`. After building the dashboard, run `firefox "$PWD/results/day01/episode-0.html"` from that directory.
 
 **Quick check** · Select frame 131 and the right gripper. The image shows the cube between the fingers. The observed position is −0.20997 and the target is 0.00063. The dashboard computes the difference before rounding, giving 0.21061. This measures a position difference within one sample. It cannot establish grip force or latency.
-
-## Planned architecture
-
-```mermaid
-flowchart TD
-    D["D415 · RGB and depth"] --> T["Track the hand and detect pinching"]
-    T -->|HandCommand| M["Map coordinates and enforce workspace limits"]
-    M --> K["Inverse kinematics · Compute joint angles"]
-    K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
-    S -->|RobotSample| R["Record simulated images, states, actions, and timestamps"]
-    R --> O["OpenArm Dataset"]
-    O --> V["Validate the format and convert to LeRobot"]
-    O --> P["Replay actions in MuJoCo and compare outcomes"]
-```
-
-The D415 will capture the operator’s control signals. MuJoCo will render the robot’s visual observations. The [interface specifications](docs/openarm/CONTRACT.md) describe both messages, how to handle tracking loss, and how to synchronize timestamps.
 
 ## Evaluation criteria
 
@@ -126,6 +194,6 @@ Record people only with their consent. Keep datasets, private images, tokens, an
 
 ## References
 
-- [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) provides the official robot model planned for this project.
+- [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) provides the official model used in the simulation.
 - [LeRobot Dataset v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) describes the metadata, table, and video formats.
 - [OpenArm 2 Cell](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot) is the sample dataset from Enactic, licensed under Apache-2.0.

@@ -6,7 +6,9 @@
 
 Mục tiêu là dùng camera Intel RealSense D415 quan sát người thao tác, sau đó cho tay phải và kẹp của OpenArm 2.0 Pedestal gắp và đặt hộp trong MuJoCo. Tay trái giữ ở tư thế ban đầu. Dữ liệu thu được sẽ phục vụ nghiên cứu mô hình kết hợp hình ảnh, ngôn ngữ và hành động (*Vision-Language-Action*, VLA).
 
-> **Hiện có thể chạy** công cụ khảo sát dữ liệu LeRobot trên CPU, không cần D415 hay GPU NVIDIA. Hệ thống điều khiển Pedestal và thu dữ liệu từ camera vẫn đang trong kế hoạch. Dự án chỉ mô phỏng, không kết nối CAN, khởi chạy driver hay gửi lệnh tới robot thật.
+**Hiện có thể chạy** gắp–đặt bằng kịch bản, điều khiển bằng tín hiệu tay giả lập và ghi ảnh RGB đồng bộ với trạng thái, lệnh robot. Cả ba chạy trong MuJoCo trên laptop Intel Iris Xe, không cần D415 hay CUDA.
+
+> **Chỉ mô phỏng.** Chưa tích hợp luồng camera thật. Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
 
 [Tiến độ](docs/openarm/STATUS.md) · [Kế hoạch 4 tuần](docs/openarm/ROADMAP.md) · [Báo cáo nghiên cứu](docs/openarm/REPORT.md) · [Quy ước kỹ thuật](docs/openarm/CONTRACT.md)
 
@@ -14,23 +16,100 @@ Mục tiêu là dùng camera Intel RealSense D415 quan sát người thao tác, 
 
 [Thống kê 16 kênh của episode 0 trên Cell (CSV)](results/day01/episode-0-stats.csv) · [Ánh xạ chuyển động tay giả lập (3D)](results/day02/retargeting-3d.png)
 
-## Chạy thử với dữ liệu mẫu
+## Chạy OpenArm trong MuJoCo
+
+Các ví dụ dùng đường dẫn trên máy phát triển. Thay bằng đường dẫn repo của bạn nếu khác. Nếu đã có môi trường Day 03–10, bắt đầu ngay ở phần chạy thử.
+
+### Cài đặt lần đầu trên Ubuntu 24.04
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install python3.12-venv libgl1 libegl1
+python3.12 -m venv .venv
+.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0
+.venv/bin/python -m pip check
+```
+
+### Chạy thử trong Viewer
+
+Chọn một lệnh mỗi lần. Đóng cửa sổ rồi chạy lại để xem từ đầu.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/view_pedestal.py --pick
+```
+
+Thay `--pick` bằng chế độ cần xem trong [script mô phỏng](tools/openarm/view_pedestal.py).
+
+| Viewer | Chạy không mở cửa sổ | Quan sát |
+|---|---|---|
+| `--pick` | `--check-pick` | Tay phải gắp hộp 6 cm, chuyển đến vùng xanh, nhả và rút tay. Chờ 2 giây để chấm độ ổn định. |
+| `--mimic` | `--check-mimic` | Tay đi theo tín hiệu giả lập. Mũi tên cam chỉ đích, vòng xanh đánh dấu trung điểm hai má kẹp. |
+| `--waypoints` | `--check-waypoints` | Phím 1–5 thử riêng từng tư thế với kẹp mở. Phím 0 đặt lại cảnh. |
+
+**Kết quả trên một bố trí cố định.** Kịch bản đạt 2/2 lượt chấm. Cuối pha nâng, đáy hộp cách bàn 114,28 mm. Sau khi nhả, hộp nằm trọn trong đích, cách biên gần nhất 28,58 mm. Hai lượt này không tính vào 20 demo do người điều khiển.
+
+### Ghi và kiểm tra một đoạn dữ liệu giả lập
+
+Lệnh đầu ghi đè file thử cục bộ `results/day10/synthetic.npy`. Để chỉ xem bản đã ghi, chạy hai lệnh cuối sau khi vào repo.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+MUJOCO_GL=egl .venv/bin/python tools/openarm/view_pedestal.py --record-mimic
+.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic
+xdg-open results/day10/preview.png
+```
+
+Lượt thử tạo **105 mẫu ở 10 Hz mô phỏng**. Mỗi [RobotSample](tools/openarm/interfaces.py) ghép ảnh RGB 320 × 180 với `qpos`, `qvel` và `action` tại cùng `sim_step`. Tám kênh lần lượt là J1–J7 tay phải và kẹp. Tại mẫu 52, góc kẹp đo được là −0,17568 rad trong khi lệnh là −0,06443 rad. Ảnh cho thấy kẹp đang đóng.
+
+### Kiểm tra nhanh
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python tools/openarm/view_pedestal.py --check-stream
+.venv/bin/python tools/openarm/view_pedestal.py --check-pick
+```
+
+Kết quả mong đợi gồm `OK`, `PASS 9 synthetic commands` và `PASS scripted baseline`. Nếu Viewer không mở, dùng các lệnh trên để kiểm tra vật lý riêng. Ghi RGB vẫn cần EGL hoạt động.
+
+## Kiến trúc và phần còn thiếu
+
+```mermaid
+flowchart TD
+    H["Tín hiệu tay giả lập"] -->|HandCommand| M
+    D["D415 · RGB và độ sâu"] -.-> T["Theo dõi bàn tay và nhận diện chụm ngón"]
+    T -. HandCommand .-> M["Ánh xạ tọa độ và giới hạn vùng với tới"]
+    M --> K["Động học nghịch · Tính góc khớp"]
+    K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
+    S -->|RobotSample| R["Ghi ảnh mô phỏng, trạng thái, lệnh và thời gian"]
+    R -.-> O["OpenArm Dataset"]
+    O -.-> V["Kiểm tra định dạng và chuyển sang LeRobot"]
+    O -.-> P["Phát lại lệnh trong MuJoCo và so sánh kết quả"]
+```
+
+D415 cung cấp tín hiệu điều khiển từ người thao tác. Ảnh quan sát của robot sẽ được tạo trong MuJoCo. [Quy ước kỹ thuật](docs/openarm/CONTRACT.md) mô tả hai giao diện dữ liệu, cách xử lý mất dấu và cách đồng bộ thời gian.
+
+Đường nét đứt là phần chưa tích hợp. Cần đọc RGB và depth từ D415, so sánh MediaPipe với AprilTag, hiệu chuẩn tọa độ và nhận diện chụm ngón. File NumPy hiện tại dùng để kiểm tra đồng bộ. Quy trình OpenArm Dataset, replay và chuyển LeRobot vẫn đang chờ triển khai.
+
+## Tùy chọn · Khảo sát dữ liệu LeRobot trên OpenArm Cell
 
 Các lệnh bên dưới chạy từ thư mục gốc của repo. Môi trường đã kiểm tra là Ubuntu 24.04 x86_64, Python 3.12.3 và FFmpeg 6.1.1. [Tệp phụ thuộc](tools/openarm/requirements-day01.txt) chọn sẵn các gói PyTorch CPU cho CPython 3.12 trên Linux x86_64.
 
 ### 1. Chuẩn bị môi trường
 
-Trên máy mới, cài các công cụ hệ thống còn thiếu và tạo môi trường Python riêng. Nếu đã có `.venv` với đủ thư viện, chuyển sang bước 2.
+Dùng lại `.venv` đã tạo ở phần MuJoCo. Nếu đã có `.venv` với đủ thư viện, chuyển sang bước 2.
 
 ```bash
-sudo apt install python3.12-venv curl ffmpeg
-python3.12 -m venv .venv
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install curl ffmpeg
 .venv/bin/python -m pip install -r tools/openarm/requirements-day01.txt
 ```
 
 ### 2. Kiểm tra thư viện
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python -m pip check
 .venv/bin/python tools/openarm/preflight.py --lerobot-cpu
 ```
@@ -47,12 +126,14 @@ CPU tensor test passed, torch.version.cuda = None
 [Công cụ khảo sát](tools/openarm/day01.py) đọc trực tiếp bảng Parquet bằng PyArrow và trích ảnh bằng FFmpeg. Lần đầu cần Internet để lấy metadata, các bảng và video camera trên cao (`ceiling`) từ [bộ dữ liệu OpenArm 2 Cell của Enactic](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot).
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/day01.py --episode 0
 ```
 
 Khi đã có đủ tệp trong `results/day01/`, có thể chạy lại ngoại tuyến.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/day01.py --episode 0 --offline
 ```
 
@@ -63,6 +144,7 @@ Khi đã có đủ tệp trong `results/day01/`, có thể chạy lại ngoại 
 Sau khi tạo ba ảnh PNG ở bước 3, chạy [công cụ đối chiếu](tools/openarm/check_episode.py) ngoại tuyến. Công cụ chỉ khai báo camera `ceiling` trong bản metadata tạm. Kết quả mong đợi là `PASS: 263 frames` sau khi so sánh chỉ số, nhiệm vụ, thời gian, state, action và ba ảnh.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 ```
 
@@ -71,6 +153,7 @@ OMP_NUM_THREADS=2 .venv/bin/python tools/openarm/check_episode.py
 [Phân tích episode 0](tools/openarm/analyze_episode.py) từ cache Parquet để tính biên độ vị trí và độ lệch giữa mục tiêu và trạng thái thực cho 16 kênh. Kết quả được lưu tại `results/day01/episode-0-stats.csv`.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/analyze_episode.py
 ```
 
@@ -93,28 +176,13 @@ Mẫu Cell được điều khiển bằng VR và chỉ dùng để khảo sát 
 Sau khi có cache ở bước 3, tạo [dashboard](tools/openarm/visualize_episode.py) rồi mở `results/day01/episode-0.html` trong trình duyệt. Kéo thanh thời gian hoặc bấm biểu đồ để đối chiếu ảnh camera với state (xanh), action (cam nét đứt) và độ lệch tuyệt đối (tím). Chọn kẹp phải và bấm nút đến đỉnh lệch để xem frame 190.
 
 ```bash
+cd ~/Projects/VLA-MimicOpenArm
 .venv/bin/python tools/openarm/visualize_episode.py
 ```
 
 Nếu terminal đang ở thư mục home, hãy chuyển vào repo trước. Ví dụ trên máy phát triển của dự án, chạy `cd ~/Projects/VLA-MimicOpenArm`. Sau khi tạo dashboard, dùng `firefox "$PWD/results/day01/episode-0.html"` từ thư mục gốc.
 
 **Tự kiểm tra** · Chọn frame 131 và kênh kẹp phải. Ảnh cho thấy hộp giữa hai ngón kẹp. Giá trị quan sát là −0,20997, mục tiêu là 0,00063. Dashboard tính độ lệch 0,21061 từ số gốc rồi mới làm tròn. Đây là chênh lệch vị trí trong một mẫu, chưa cho biết lực kẹp hay độ trễ.
-
-## Kiến trúc dự kiến
-
-```mermaid
-flowchart TD
-    D["D415 · RGB và độ sâu"] --> T["Theo dõi bàn tay và nhận diện chụm ngón"]
-    T -->|HandCommand| M["Ánh xạ tọa độ và giới hạn vùng với tới"]
-    M --> K["Động học nghịch · Tính góc khớp"]
-    K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
-    S -->|RobotSample| R["Ghi ảnh mô phỏng, trạng thái, lệnh và thời gian"]
-    R --> O["OpenArm Dataset"]
-    O --> V["Kiểm tra định dạng và chuyển sang LeRobot"]
-    O --> P["Phát lại lệnh trong MuJoCo và so sánh kết quả"]
-```
-
-D415 cung cấp tín hiệu điều khiển từ người thao tác. Ảnh quan sát của robot sẽ được tạo trong MuJoCo. [Quy ước kỹ thuật](docs/openarm/CONTRACT.md) mô tả hai giao diện dữ liệu, cách xử lý mất dấu và cách đồng bộ thời gian.
 
 ## Tiêu chí đánh giá
 
@@ -126,6 +194,6 @@ Chỉ ghi hình người đã đồng ý. Giữ dữ liệu, ảnh riêng tư, t
 
 ## Nguồn tham khảo
 
-- [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) cung cấp mô hình robot chính thức dự kiến sử dụng.
+- [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) cung cấp mô hình robot chính thức dùng trong mô phỏng.
 - [LeRobot Dataset v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) mô tả cấu trúc metadata, bảng dữ liệu và video.
 - [OpenArm 2 Cell](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot) là nguồn dữ liệu mẫu của Enactic, theo giấy phép Apache-2.0.
