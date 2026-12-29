@@ -347,6 +347,67 @@ Trong phép thử ảnh tổng hợp, cạnh 40 mm đặt vuông góc trục nh�
 
 Lượt webcam 640 × 480 nhận 1.170 frame trong 45,006 s (25,97 FPS), không có frame nào trả về ID 0. Người dùng xác nhận khung nhận diện bám đúng mã trên điện thoại. Lượt thứ hai ở cùng độ phân giải nhận 1.753 khung trong 60,016 s (29,19 FPS). Bộ nhận diện trả về ID 0 trên 1.345 khung, vắng mặt trên 408 khung. Có 5 lần chuyển từ có sang mất dấu và 4 lần nhận lại sau đó. Lượt đo kết thúc ở trạng thái không thấy thẻ. Không có nhãn về thời gian thẻ thực sự hiện diện nên không thể dùng tỷ lệ khung có ID làm độ chính xác nhận diện.
 
+### Hiệu chuẩn nội tại và kiểm tra hướng bằng AprilTag
+
+Webcam 640 × 480 quan sát bảng 8 × 5 ô vuông, mỗi ảnh có 28 góc trong. Trong 20 góc nhìn, cứ năm ảnh dành riêng ảnh thứ năm để kiểm tra. Trên bốn ảnh này, chương trình chỉ ước lượng tư thế bảng, giữ nguyên nội tại từ 16 ảnh huấn luyện. Lần đầu với ảnh chụp lại màn hình, tỷ số tiêu cự 0,769 nằm ngoài khoảng thử 0,8–1,25. Lần dùng ảnh gốc đạt fx = 652,954, fy = 650,821, cx = 311,596, cy = 254,201 px. RMS chiếu lại trên tập ước lượng là 0,1639 px và trên tập kiểm tra là 0,1054 px (p95 0,1961 px). Đây là sai số chiếu ảnh, chưa phải sai số vị trí trên bàn.
+
+Vì chưa đo cạnh thẻ, tác giả quy ước một cạnh ngoài viền đen bằng một đơn vị. Mỗi hướng giữ bốn giây, lấy trung vị giây cuối trừ mốc giữa. Điều kiện kiểm tra là thành phần được yêu cầu đúng dấu và lớn hơn 0,1 cạnh theo chiều yêu cầu. Phép ánh xạ thử là Δrobot = 0,5 (ΔZ, −ΔX, −ΔY). Không gửi lệnh đến actuator.
+
+| Hướng trên ảnh | Δcamera theo trục yêu cầu | Δrobot tương ứng | Lượt |
+|---|---:|---:|---|
+| Phải | X +2,777 | Y −1,388 | Đo lại |
+| Trái | X −1,572 | Y +0,786 | Đo lại |
+| Lên | Y −1,712 | Z +0,856 | Đầu |
+| Xuống | Y +1,068 | Z −0,534 | Đầu |
+| Xa | Z +0,926 | X +0,463 | Đầu |
+| Gần | Z −2,516 | X −1,258 | Đầu |
+
+Lượt đầu đạt 4/6. Khi yêu cầu sang phải, X thay đổi −0,073 cạnh. Khi yêu cầu sang trái, X thay đổi +0,193 cạnh và Z thay đổi +1,468 cạnh. Đo riêng hai chiều ngang với mốc mới và vạch hướng dẫn cho kết quả 2/2. Chưa có một lượt duy nhất đạt cả sáu chiều. Phép thử không đánh giá độ chính xác tuyệt đối, nhiễu chéo trục hay hiệu chuẩn ngoại tại camera–robot.
+
+### Độ ổn định của cặp AprilTag trên cùng màn hình
+
+Hai thẻ ID 0 và 1 có cạnh lần lượt 800 và 600 pixel trên ảnh rộng 1.000 pixel. Khoảng cách tâm thiết kế là 900 pixel. Khi ảnh vừa chiều rộng iPhone 12 Pro Max, giả định cạnh lớn 56,97 mm cho khoảng cách tâm danh nghĩa 64,091 mm. Lượt đầu không hoàn tất. Sau khi cho phép bắt đầu khi ít nhất 80% khung trong 2 giây có đủ cặp, hệ thống đo 10 giây ở 30 FPS. Có 299/301 khung đủ cặp, thiếu 0,66%. Các thống kê vị trí chỉ dùng khung đủ cặp.
+
+| ID | XYZ trung bình (mm) | Độ lệch chuẩn mẫu X, Y, Z (mm) | RMS chiếu lại (px) |
+|---|---|---|---:|
+| 0 | −44,296 / −20,561 / 229,544 | 0,621 / 0,207 / 1,413 | 0,270 |
+| 1 | −43,105 / 43,833 / 224,654 | 0,218 / 0,189 / 0,914 | 0,236 |
+
+Trung vị tỷ lệ cạnh chiếu là 0,7787 so với tỷ lệ thiết kế 0,75. Phối cảnh có thể thay đổi tỷ lệ này. Trung vị khoảng cách tâm 3D là 64,594 mm. Trung vị độ lệch tuyệt đối so với danh nghĩa là 0,502 mm. Do cùng dùng kích thước màn hình giả định cho cả ước lượng lẫn tham chiếu, phép thử không xác nhận sai số tuyệt đối theo mm. Độ rung quan sát bao gồm cả chuyển động điện thoại nếu có.
+
+### Đánh giá One Euro Filter trên AprilTag
+
+[One Euro Filter](https://gery.casiez.net/1euro/) điều chỉnh tần số cắt theo vận tốc ước lượng. Trong [bản thử](../../tools/openarm/hand_filter.py), vận tốc thô trên mỗi trục bằng hiệu vị trí (m) chia cho khoảng thời gian thực giữa hai frame (s). Lọc vận tốc ở 1 Hz rồi đặt tần số cắt vị trí bằng 1 Hz cộng 15 lần độ lớn vận tốc đã lọc theo từng trục. Mẫu đầu sau mất dấu hoặc khoảng ngắt trên 0,2 s khởi tạo lại bộ lọc. Đây là cấu hình thử trên ID 0, chưa dùng cho HandCommand.
+
+Mỗi lượt đo cùng một luồng XYZ trước và sau lọc. Bỏ hai giây đầu của pha giữ yên, sau đó đo RMS khoảng cách đến tâm trung bình riêng của từng chuỗi trong 5 giây. Hai pha chuyển động dùng vạch hướng dẫn hình sin có chu kỳ 6 s và 2,5 s. Độ trễ là hiệu thời điểm vượt cùng một mốc X theo cùng chiều, nội suy tuyến tính giữa hai frame. Mốc X là trung bình của phân vị 10 và 90 của X thô theo pha. Loại các cặp cách nhau trên 0,5 s hoặc bị ngắt tracking. Đây là độ trễ do lọc, chưa bao gồm độ trễ camera hay robot.
+
+| Lượt | Biên độ vạch mỗi bên | RMS giữ yên thô → lọc (mm) | Chậm, frame hợp lệ | Trễ chậm trung vị | Nhanh, frame hợp lệ | Trễ nhanh trung vị |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 18% bề ngang | 27,233 → 26,946 | 335/360 | 76,3 ms (4 cặp) | 196/300 | Chưa đo được |
+| 2 | 18% | 1,270 → 1,246 | 305/360 | 71,3 ms (4 cặp) | 113/300 | Chưa đo được |
+| 3 | 9% | 2,927 → 2,666 | 336/360 | 88,6 ms (4 cặp) | 254/299 | 72,6 ms (2 cặp) |
+
+Lượt 1 có độ lệch chuẩn X thô 24,898 mm nên khó tách chuyển động điện thoại khỏi nhiễu. Lượt 2 có 149/149 frame giữ yên hợp lệ. Độ lệch chuẩn trên X, Y, Z lần lượt giảm từ 0,563, 0,223, 1,122 xuống 0,526, 0,210, 1,115 mm. Các giá trị theo mm phụ thuộc vào kích thước thẻ ước tính. Lượt 3 giảm RMS khoảng 8,9%, nhưng chỉ có hai cặp đo trễ nhanh. Giảm biên độ cũng làm giảm tốc độ vạch. Cần thử lặp với cùng quỹ đạo trước khi kết luận về tham số tối ưu.
+
+### So sánh bám vạch bằng webcam RGB
+
+Dùng cùng webcam 640 × 480, OpenCV 5.1.0 và tín hiệu chưa lọc. Người thực hiện lần lượt điều khiển tâm lòng bàn tay bằng tay trống và tâm thẻ ID 0 bằng điện thoại. Mỗi phương pháp có hai chu kỳ, mỗi chu kỳ giữ 5 s (bỏ 1,5 s đầu), di chuyển chậm 8 s và nhanh 6 s. Vạch chạy ngang theo hình sin với biên độ 57,6 px, chu kỳ 4 s rồi 2 s. Hai lần quay riêng dùng cùng quỹ đạo hướng dẫn. Không lưu hình ảnh.
+
+| Chỉ số | MediaPipe | AprilTag |
+|---|---:|---:|
+| FPS toàn phiên | 29,98 | 30,00 |
+| Frame có kết quả trong khoảng chấm | 1.050/1.050 | 967/1.050 |
+| Tỷ lệ thiếu kết quả | 0% | 7,90% |
+| Thời gian từ nhận frame đến có kết quả, trung vị / p95 (ms) | 12,97 / 19,22 | 5,26 / 6,38 |
+| Sai lệch ngang tuyệt đối trung bình với vạch (px) | 64,61 | 44,50 |
+| RMS vị trí 2D quanh trung bình lúc giữ, lượt 1 / 2 (px) | 1,29 / 16,24 | 75,00 / 10,66 |
+| Frame hợp lệ khi chậm | 479/479 | 480/480 |
+| Frame hợp lệ khi nhanh | 360/360 | 327/360 |
+
+Thời gian xử lý tính trên cả frame không có kết quả, không gồm thời gian phơi sáng, hiển thị hay áp lệnh robot. Sai lệch ngang và RMS chỉ tính khi có điểm. Sai lệch bám vạch gồm phản ứng của người, chuyển động thiết bị và độ trễ hiển thị. Đặc biệt, AprilTag thiếu 50/105 frame ở lần giữ đầu, còn MediaPipe lệch vạch trung bình 98 px ở lần giữ thứ hai. Vì vậy RMS này không thể tách riêng nhiễu cảm biến. Không có nhãn độc lập về sự hiện diện nên thiếu kết quả không đồng nghĩa với lỗi nhận diện.
+
+Ưu tiên MediaPipe cho thử nghiệm chụm ngón vì có cả đầu ngón cái lẫn ngón trỏ và duy trì kết quả trong hai chu kỳ. AprilTag cho thời gian xử lý ngắn hơn và được giữ làm đối chứng hình học. Hai nguồn đo trên hai vật khác nhau, chưa có thẻ gắn cố định trên mu tay để bù lệch đến tâm lòng bàn tay. Chưa kết luận về sai số XYZ hoặc tỷ lệ gắp thành công.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).

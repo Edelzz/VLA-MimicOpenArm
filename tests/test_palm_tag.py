@@ -39,3 +39,47 @@ class PalmTagTest(unittest.TestCase):
         np.testing.assert_allclose(xyz, [.02, -.02, .4], atol=.002)
         with self.assertRaises(ValueError):
             tag.detect(self.marker()[:240])
+
+    def test_relative_units_and_directions(self):
+        from tools.openarm.vision import AxisProbe
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "camera.npz"
+            np.savez(path, K=[[800, 0, 319.5], [0, 800, 239.5], [0, 0, 1]],
+                     dist=np.zeros(5), image_size=[640, 480])
+            tag = PalmTag(path, relative=True)
+            with self.assertRaises(ValueError):
+                PalmTag(path, 40., relative=True)
+        corners, center, xyz = tag.detect(self.marker())
+        np.testing.assert_allclose(xyz, [.5, -.5, 10], atol=.05)
+        probe = AxisProbe()
+        np.testing.assert_allclose(probe.mapping @ [1,2,3], [1.5,-.5,-1])
+        frame = np.zeros((480,640,3), np.uint8)
+        for i, (_, axis, sign) in enumerate(probe.steps):
+            point = xyz.copy()
+            point[axis] += sign
+            for dt in (0, 3, 3.2, 3.4, 3.8, 4):
+                probe.update(frame, (corners, center, point), i*5 + dt)
+        self.assertEqual(probe.passed, 6)
+
+    def test_pair_static(self):
+        from tools.openarm.vision import PairProbe
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "camera.npz"
+            np.savez(path, K=[[800,0,319.5],[0,800,239.5],[0,0,1]],
+                     dist=np.zeros(5), image_size=[640,480])
+            pair = PairProbe(PalmTag(path, 40.))
+        image = np.full((480,640), 255, np.uint8)
+        image[155:235,280:360] = cv2.aruco.generateImageMarker(dictionary,0,80)
+        self.assertIsNone(pair.measure(image.copy()))
+        image[255:315,290:350] = cv2.aruco.generateImageMarker(dictionary,1,60)
+        for i in range(13):
+            frame = image.copy()
+            if i == 5:
+                frame.fill(255)
+            pair.update(frame, float(i))
+        self.assertTrue(pair.done)
+        self.assertEqual((len(pair.rows),pair.frames), (10,11))
+        row = pair.rows[0]
+        self.assertAlmostEqual(row[8], .75, delta=.01)
+        self.assertAlmostEqual(np.linalg.norm(row[:3]-row[3:6]), 45., delta=1.)

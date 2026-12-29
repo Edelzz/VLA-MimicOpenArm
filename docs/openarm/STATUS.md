@@ -70,6 +70,8 @@ Kịch bản đạt tiêu chí trên bố trí đã thử. Các lượt này kh�
 
 **Day 08 · Hoàn thành 4/4 bước dựng cảnh và kiểm tra tầm với trong MuJoCo** · [Log ba điểm](../../results/day08/reach.csv) · [Phân tích và lần thử gặp va chạm](REPORT.md#tầm-với-của-trung-điểm-hai-má-kẹp)
 
+**Vision bổ sung · So sánh tracking 2D.** Từ gốc repo chạy `.venv/bin/python tools/openarm/vision.py --source webcam --compare hand --seconds 90` rồi thay `hand` bằng `tag`. Hai lượt mỗi phương pháp, webcam 640 × 480. MediaPipe 1.050/1.050 frame hợp lệ, trung vị/p95 xử lý 12,97/19,22 ms. AprilTag 967/1.050, 5,26/6,38 ms. Chọn MediaPipe thử chụm ngón, giữ AprilTag làm đối chứng. [Chi tiết và giới hạn](REPORT.md#so-sánh-bám-vạch-bằng-webcam-rgb). Chưa bù lệch thẻ gắn tay hay đo sai số 3D độc lập. 18/18 kiểm thử đạt.
+
 Từ thư mục gốc, chạy từng lệnh. Nhất đã xem các điểm trong Viewer. Dùng `--scene` để thả lại hộp (0), mở (O), đóng (C). Trong `--reach`, 0 reset, 1 trên hộp, 2 tại hộp, 3 trên đích. Mỗi điểm bắt đầu từ home.
 
 ```bash
@@ -92,6 +94,8 @@ Từ thư mục gốc, chạy từng lệnh. Nhất đã xem các điểm trong 
 Còn cảnh báo prefix XML và sai số khi chịu tải. IK chỉ điều khiển XYZ. Cần kiểm tra hướng tiếp cận và độ sâu bằng Viewer trước khi thử đóng kẹp lên vật. Chưa thực hiện chuỗi gắp–đặt, chưa so sánh tracking D415.
 
 **Day 07 · Hoàn thành 3/3 bước thử IK vị trí** · [Log XYZ world và sai số](../../results/day07/ik.csv). Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-ik` từ gốc dự án. Mỗi ca CSV bắt đầu từ home. X đích 0,216 m và Y đích −0,1525 m.
+
+**Vision bổ sung · One Euro Filter.** Webcam 640 × 480, AprilTag ID 0, cạnh giả định 56,97 mm. Chạy từ gốc repo với `.venv/bin/python tools/openarm/vision.py --source webcam --filter-test --seconds 90`. Thêm `--short-sweep` cho lượt 3. Tốc độ 30 FPS. Ba lượt có RMS 3D khi giữ (mm ước tính) thô → lọc lần lượt 27,233 → 26,946, 1,270 → 1,246 và 2,927 → 2,666. Hai lượt đầu thiếu cặp qua mốc nhanh. Lượt ngắn có trễ trung vị 88,6 ms chậm (4 cặp), 72,6 ms nhanh (2 cặp), pha nhanh nhận 254/299 frame. Chưa chốt tham số, chưa áp dụng vào điều khiển robot. Xem [phân tích](REPORT.md#đánh-giá-one-euro-filter-trên-apriltag).
 - Đã khôi phục nhóm hiển thị mặc định 0–3 khi dùng phím số trong Viewer. Render EGL với camera cố định khớp ảnh gốc sau khi giả lập đổi nhóm. Nhất đã kiểm tra xong các phím trên bản sửa.
 
 | Ca | Z đích (m) | Vòng | Sai lệch FK (mm) | Khoảng cách sau 1 s (mm) |
@@ -107,6 +111,14 @@ Ca ngoài tầm báo lỗi và không áp nghiệm. Thử riêng với lệnh n�
 **Bước 1** · `.venv/bin/python tools/openarm/view_pedestal.py --check-jacobian` đạt 7/7 cột J1–J7 (DoF 9–15) qua sai phân trung tâm tại home. Site và marker dùng XYZ world (m). Tăng J1 0,5° trên bản sao FK cho sai lệch tuyến tính hóa 0,011740 mm. Trạng thái chính và lệnh hai tay vẫn ở home.
 
 **Day 06 · Hoàn thành 4/4 bước mô phỏng** · Ubuntu 24.04.5 LTS. Nhất đã kiểm tra Viewer. [Phân tích phép ánh xạ](REPORT.md#đối-chiếu-chiều-và-tỷ-lệ-theo-từng-trục) · [HandCommand](CONTRACT.md)
+
+**Vision bổ sung · Hiệu chuẩn nội tại webcam.** Đã chuẩn bị `results/day06/board.png` (8 × 5 ô, 28 góc trong). Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --calibrate --seconds 120` từ gốc repo. Thu 20 góc nhìn, dùng 16 để ước lượng và 4 để kiểm tra sai số chiếu lại theo pixel. 12/12 kiểm thử đạt trên dữ liệu thử. Lượt thử bằng ảnh chụp lại màn hình đạt 20/20 góc nhìn trong 63,310 s (28,64 FPS). RMS 16 góc hiệu chuẩn 0,3310 px, 4 góc kiểm tra 0,3966 px, p95 0,8042 px. Không đạt kiểm tra chất lượng vì ít nhất tỷ số fx/fy = 1290,21/1677,79 ≈ 0,769 ngoài khoảng thử (0,8 đến 1,25). Không lưu NPZ, chưa đo mm. Lượt 2 dùng bảng gốc, đạt 20/20 góc trong 27,005 s (29,59 FPS). RMS hiệu chuẩn 0,1639 px, kiểm tra 0,1054 px, p95 0,1961 px. Đã đọc lại thông số nội tại 640 × 480 từ `results/day06/webcam0.npz`. Chưa kiểm chứng XYZ theo mm hoặc ánh xạ camera sang robot.
+
+**AprilTag tương đối.** Từ gốc repo chạy `.venv/bin/python tools/openarm/vision.py --source webcam --tag-axes --seconds 120`. Lượt đầu 29,10 FPS đạt 4/6 chiều (lên, xuống, xa, gần). Dùng `--tag-horizontal --seconds 75` thay hai tùy chọn cuối để đo lại với vạch tím, 30,00 FPS đạt 2/2 chiều ngang. 13/13 unit test đạt. Chỉ kiểm tra dấu theo đơn vị cạnh thẻ, chưa đo sai số mm trên bàn, chưa gửi lệnh robot.
+
+**XYZ ước lượng trên iPhone 12 Pro Max.** Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --tag --calibration results/day06/webcam0.npz --edge-mm 56.97 --seconds 60`. Cạnh thẻ 56,97 mm giả định ảnh gốc vừa chiều rộng màn hình dọc. 1.652/1.801 frame có ID 0, 30 FPS, 15 lần mất và 15 lần nhận lại. Không lưu ảnh hay chuỗi XYZ. Nhất đã xác nhận chiều Z. Chưa đo sai số tại điểm chuẩn độc lập.
+
+**Đo cặp thẻ.** Mở `results/day06/tag-pair.png` vừa chiều rộng màn hình dọc. Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --tag-pair --seconds 60`. Lượt 90 s đầu không đủ dữ liệu. Sau khi đổi điều kiện khởi động thành ≥80% frame đủ cặp trong 2 s, lượt đo 10 s đạt 299/301 frame đủ cặp, 30 FPS. Khoảng cách tâm trung vị 64,594 mm so với 64,091 mm danh nghĩa. Độ lệch chuẩn Z của ID 0/1 là 1,413/0,914 mm. Đây là kiểm tra nhất quán nội bộ, chưa xác nhận độ chính xác tuyệt đối.
 
 Từ thư mục gốc, chạy từng lệnh. Trong Viewer, phím 1–7 xem lại các mẫu, mặc định là mẫu 3.
 
