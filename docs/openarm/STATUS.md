@@ -1,6 +1,7 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
 
 **Day 07 · Hoàn thành 3/3 bước thử IK vị trí** · [Log XYZ world và sai số](../../results/day07/ik.csv). Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-ik` từ gốc dự án. Mỗi ca CSV bắt đầu từ home. X đích 0,216 m và Y đích −0,1525 m.
+- Đã khôi phục nhóm hiển thị mặc định 0–3 khi dùng phím số trong Viewer. Render EGL với camera cố định khớp ảnh gốc sau khi giả lập đổi nhóm. Nhất đã kiểm tra xong các phím trên bản sửa.
 
 | Ca | Z đích (m) | Vòng | Sai lệch FK (mm) | Khoảng cách sau 1 s (mm) |
 |---|---:|---:|---:|---:|
@@ -8,7 +9,7 @@
 | Nâng 3 cm | 0,507 | 4 | 0,0735 | 9,445 |
 | Ngoài tầm | 1,977 | 100 | 889,4022 (lần thử cuối) | 1.509,114 (giữ home) |
 
-Ca ngoài tầm báo lỗi và không áp nghiệm. Thử riêng với lệnh nâng hợp lệ cũng giữ nguyên ctrl. Lệnh tay trái và kẹp ở home. Viewer đã mở bằng `.venv/bin/python tools/openarm/view_pedestal.py --ik-lift`. 0 reset, 1 nâng từ home, 2 chạy vật lý ở home, 3 thử xa từ trạng thái hiện hành. Cam là đích, tâm vòng xanh là FK. Chờ Nhất xác nhận giao diện mới. Chưa ràng buộc hướng hay xử lý sai số khi chịu tải. Cảnh báo prefix XML cũ vẫn xuất hiện.
+Ca ngoài tầm báo lỗi và không áp nghiệm. Thử riêng với lệnh nâng hợp lệ cũng giữ nguyên ctrl. Lệnh tay trái và kẹp ở home. Viewer đã mở bằng `.venv/bin/python tools/openarm/view_pedestal.py --ik-lift`. 0 reset, 1 nâng từ home, 2 chạy vật lý ở home, 3 thử xa từ trạng thái hiện hành. Cam là đích, tâm vòng xanh là FK. Chưa ràng buộc hướng hay xử lý sai số khi chịu tải. Cảnh báo prefix XML cũ vẫn xuất hiện.
 
 **Bước 2** · `.venv/bin/python tools/openarm/view_pedestal.py --check-lift` và `--ik-lift` (Viewer, 1 chạy lại từ home, 0 reset). Đích Z +30 mm, IK vị trí đạt sau 4 vòng với sai số FK 0,0735 mm. Sau 1 s vật lý, Z tăng 21,057 mm và sai số XYZ còn 9,445 mm. Thử giới hạn 1 vòng giữ nguyên lệnh hợp lệ trước đó. Chưa ràng buộc hướng.
 

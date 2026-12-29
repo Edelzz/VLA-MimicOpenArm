@@ -505,6 +505,19 @@ def draw_marker(scene, home, target):
                          target + [0, 0, 0.085], target)
 
 
+def sync_controls(window):
+    """Reserve numeric shortcuts for our controls in interactive modes."""
+    window.sync()
+    # Viewer can also toggle geom groups with number keys. Restore the
+    # Pedestal floor (0), visuals (2) and hidden collision meshes (3).
+    with window.lock():
+        groups = window.opt.geomgroup
+        if tuple(groups[:4]) == (1, 1, 1, 0):
+            return
+        groups[:4] = (1, 1, 1, 0)
+    window.sync()
+
+
 def marker_viewer(model, data, home, cases):
     import mujoco.viewer as viewer
 
@@ -525,7 +538,7 @@ def marker_viewer(model, data, home, cases):
                         window.user_scn.ngeom = 0
                         draw_marker(window.user_scn, home, xyz)
                     print(f"{i+1} {label} | target={xyz.round(6)} | FK={home.round(6)} m", flush=True)
-            window.sync()
+            sync_controls(window)
             time.sleep(1/60)
 
 
@@ -576,7 +589,7 @@ def run_ik(model, data, show, lift_only=False):
         with window.lock():
             window.user_scn.ngeom = 0
             draw_marker(window.user_scn, site.xpos, target)
-        window.sync()
+        sync_controls(window)
 
     def attempt(name, window=None):
         target = targets[name]
@@ -663,7 +676,7 @@ def run_ik(model, data, show, lift_only=False):
                     else:
                         attempt({"1": "lift", "2": "home", "3": "far"}[chr(key)], window)
             else:
-                window.sync()
+                sync_controls(window)
                 time.sleep(1/60)
 
 
@@ -735,7 +748,10 @@ def main():
             if arm:
                 arm.update(data)
             mujoco.mj_step(model, data)
-            window.sync()
+            if arm:
+                sync_controls(window)
+            else:
+                window.sync()
             time.sleep(max(0, model.opt.timestep - (time.monotonic() - start)))
 
 
