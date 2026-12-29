@@ -4,11 +4,11 @@
 
 **OpenArm Camera Mimic** is an independent research project by Nguyễn Văn Nhất. It explores how hand movements can guide a simulated robot and provide demonstrations for imitation learning.
 
-The goal is to track an operator’s hand with an Intel RealSense D415 and use the right arm and gripper of an OpenArm 2.0 Pedestal to pick up and place a cube in MuJoCo. The left arm stays at its home position. The demonstrations will support future research on vision-language-action (VLA) models.
+The goal is to track an operator’s hand with a laptop RGB webcam and use the right arm and gripper of an OpenArm 2.0 Pedestal to pick up and place a cube in MuJoCo. The left arm stays at its home position. The demonstrations will support future research on vision-language-action (VLA) models.
 
 **Available now** · Run scripted pick-and-place, drive the arm with synthetic hand motion, and record RGB images alongside robot states and commands. All three run in MuJoCo on an Intel Iris Xe laptop without a D415 or CUDA.
 
-> **Simulation only.** Live camera input is pending. The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
+> **Simulation only.** Webcam-to-robot control is pending. The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
 
 Project documents in Vietnamese · [Status](docs/openarm/STATUS.md) · [Four-week roadmap](docs/openarm/ROADMAP.md) · [Research report](docs/openarm/REPORT.md) · [Interface specifications](docs/openarm/CONTRACT.md)
 
@@ -62,6 +62,33 @@ xdg-open results/day10/preview.png
 
 The reference run produced **105 samples at 10 Hz of simulation time**. Each [RobotSample](tools/openarm/interfaces.py) pairs a 320 × 180 RGB image with `qpos`, `qvel` and `action` at the same `sim_step`. The eight channels are right J1–J7 followed by the gripper. At sample 52 the measured gripper angle was −0.17568 rad and the command was −0.06443 rad. The gripper was closing.
 
+### Webcam and 21 hand landmarks
+
+With the project environment and FFmpeg installed, run the setup below once. The model stays local under `results/models`.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install ffmpeg curl
+.venv/bin/python -m pip install matplotlib certifi opencv-python-headless==4.14.0.94
+.venv/bin/python -m pip install --target .venv/vision --no-deps mediapipe==1.5.0 opencv-contrib-python==5.1.0.95 flatbuffers==25.12.19 absl-py sounddevice cffi pycparser
+mkdir -p results/models
+curl -fLsS https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -o results/models/hand_landmarker.task
+```
+
+Press Q to quit. The cyan cross marks the palm center in pixels. Frames stay in memory. No robot commands are sent.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/vision.py --source webcam --hands --seconds 40
+```
+
+To track AprilTag 36h11 ID 0 in pixels, run
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/vision.py --source webcam --tag --seconds 60
+```
+
 ### Quick checks
 
 ```bash
@@ -78,7 +105,7 @@ Look for `OK`, `PASS 9 synthetic commands` and `PASS scripted baseline`. If the 
 ```mermaid
 flowchart TD
     H["Synthetic hand motion"] -->|HandCommand| M
-    D["D415 · RGB and depth"] -.-> T["Track the hand and detect pinching"]
+    D["RGB webcam"] -.-> T["Track the hand and detect pinching"]
     T -. HandCommand .-> M["Map coordinates and enforce workspace limits"]
     M --> K["Inverse kinematics · Compute joint angles"]
     K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
@@ -88,9 +115,9 @@ flowchart TD
     O -.-> P["Replay actions in MuJoCo and compare outcomes"]
 ```
 
-The D415 will capture the operator’s control signals. MuJoCo renders the robot’s visual observations. The [interface specifications](docs/openarm/CONTRACT.md) describe both messages, how to handle tracking loss, and how to synchronize timestamps.
+The webcam observes the hand. A D415 is an optional future extension. MuJoCo renders the robot’s visual observations. The [interface specifications](docs/openarm/CONTRACT.md) describe both messages, how to handle tracking loss, and how to synchronize timestamps.
 
-Dashed links show pending integration. The next tasks are D415 RGB and depth capture, MediaPipe versus AprilTag tracking, calibration and pinch detection. The local NumPy file tests synchronization. OpenArm Dataset export, replay and LeRobot conversion are pending.
+Dashed links show pending integration. The next tasks are MediaPipe versus AprilTag tracking, calibration and pinch detection. The local NumPy file tests synchronization. OpenArm Dataset export, replay and LeRobot conversion are pending.
 
 ## Optional · Explore the OpenArm Cell LeRobot dataset
 

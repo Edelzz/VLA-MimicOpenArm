@@ -15,12 +15,12 @@ Nguyễn Văn Nhất tự thực hiện cả hai bước trong mỗi ngày theo 
 - Minh chứng — Chốt hệ trục, đơn vị, cách đo trễ và ví dụ lệnh hợp lệ, mất tay.
 
 ### Ngày 03 · Dựng môi trường
-1. Đọc RGB và depth từ D415, căn depth theo ảnh màu. Đo FPS và số pixel thiếu độ sâu tại tay.
+1. Đọc RGB từ webcam laptop và đo FPS. D415 và căn depth theo ảnh màu là hướng mở rộng khi có thiết bị.
 2. Nạp OpenArm 2.0 Pedestal trong MuJoCo. Liệt kê joint, actuator và giới hạn. Đặt tay trái ở home.
-- Minh chứng — Trình diễn hai luồng ảnh. Reset cảnh và xác nhận đúng tay phải.
+- Minh chứng — Trình diễn ảnh webcam. Reset cảnh và xác nhận đúng tay phải.
 
 ### Ngày 04 · Kiểm tra đầu vào
-1. Tính tâm lòng bàn tay từ landmark và lấy trung vị depth hợp lệ. Hiển thị XYZ, đánh dấu khi mất tay.
+1. Dùng MediaPipe trên webcam RGB, hiển thị 21 landmark, tâm lòng bàn tay (u, v) theo pixel và trạng thái mất tay. XYZ theo mét cần hiệu chuẩn riêng.
 2. Dùng phím thay đổi nhỏ mục tiêu từng khớp phải. Thử mở, đóng kẹp và ghi vị trí thực.
 - Minh chứng — Log một đoạn chuyển động và xác nhận đúng chiều điều khiển.
 

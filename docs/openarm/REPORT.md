@@ -16,7 +16,7 @@ Hệ thống dự kiến điều khiển tay phải và kẹp của OpenArm 2.0 
 
 ### 2.1. Tiêu chí và ba hướng tiếp cận
 
-Câu hỏi thực nghiệm là liệu một người có thể dùng D415 điều khiển kẹp phải của OpenArm 2.0 Pedestal để gắp hộp trong MuJoCo, đồng thời thu được lệnh robot có thể phát lại. Không dùng tay máy dẫn (*leader arm*). Ba hướng dưới đây được so sánh theo nguồn tạo lệnh, thiết bị, khả năng chạy trên CPU và giá trị của dữ liệu thu được. Mức khả thi là đánh giá kỹ thuật cho bốn tuần, chưa có phép đo D415 hay thử nghiệm bám tay trên Pedestal.
+Câu hỏi thực nghiệm là liệu một người có thể dùng webcam RGB điều khiển kẹp phải của OpenArm 2.0 Pedestal để gắp hộp trong MuJoCo, đồng thời thu được lệnh robot có thể phát lại. Không dùng tay máy dẫn (*leader arm*). Ba hướng dưới đây được so sánh theo nguồn tạo lệnh, thiết bị, khả năng chạy trên CPU và giá trị của dữ liệu thu được. Mức khả thi là đánh giá kỹ thuật cho bốn tuần, chưa có phép đo bám tay người bằng webcam trên Pedestal.
 
 | Hướng | Đầu vào → đầu ra | Lợi thế | Chi phí và rủi ro | Khả thi |
 |---|---|---|---|---|
@@ -44,13 +44,14 @@ Ví dụ khi hộp dịch sang phải, ở A người điều khiển tự dịc
 - [DAgger](https://proceedings.mlr.press/v15/ross11a.html) lặp lại việc chạy chính sách, lấy nhãn hành động chuyên gia ở các trạng thái được thăm, gộp dữ liệu rồi huấn luyện lại. Thuật toán không đòi một loại camera hay leader cụ thể. Có thể dùng trình mô phỏng và giao diện D415 làm nguồn nhãn nếu căn đúng thời điểm. Ưu điểm là xử lý sai lệch tích lũy. Chi phí là thêm nhãn và vòng học. Khi đánh giá với 1–5 demo ban đầu, phải báo riêng số lần truy vấn chuyên gia.
 - [ACT / ALOHA](https://arxiv.org/pdf/2304.13705) phân biệt hệ thu ALOHA dùng tay dẫn và tay theo với ACT, thuật toán dự đoán một chuỗi lệnh khớp từ ảnh và trạng thái. Dự đoán theo đoạn giúp giảm số quyết định nối tiếp. Có thể lưu chuỗi lệnh OpenArm để thử ACT sau này mà không sao chép phần cứng ALOHA. [Thử nghiệm của tác giả](https://tonyzhaozh.github.io/aloha/) dùng 50 demo mỗi nhiệm vụ trong các lượt trình diễn được nêu. Chưa có cơ sở suy ra hiệu quả với 1–5 demo trên CPU. ACT là học bắt chước từ dữ liệu đã thu, không tự cung cấp nhãn sửa lỗi như DAgger.
 
-### 2.3. Đề xuất cho OpenArm và D415
+### 2.3. Đề xuất cho OpenArm và webcam RGB
 
-Chọn **Live Shadowing** làm phương án chính. D415 quan sát tay người. Dịch chuyển so với tư thế trung tính và tín hiệu chụm ngón tạo mục tiêu XYZ và độ mở kẹp. Cố định hướng gắp từ trên xuống để giảm số biến phải theo dõi. Người thao tác nhìn cảnh MuJoCo và tự căn kẹp. Tay trái giữ ở home. Dùng cảnh điều khiển vị trí của [OpenArm V2 Pedestal](https://github.com/enactic/openarm_mujoco) sau khi kiểm tra model đã cài. Chỉ ghi ảnh quan sát từ MuJoCo và lệnh thực tế sau giới hạn làm dữ liệu học. Không tự hút kẹp vào hộp hoặc dịch vật để tạo thành công.
+Chọn **Live Shadowing** làm phương án chính. Webcam laptop là nguồn ảnh chính. Phương án RGB-D với D415 dành cho nghiên cứu sau. Dịch chuyển so với tư thế trung tính và tín hiệu chụm ngón tạo mục tiêu XYZ và độ mở kẹp. Cố định hướng gắp từ trên xuống để giảm số biến phải theo dõi. Người thao tác nhìn cảnh MuJoCo và tự căn kẹp. Tay trái giữ ở home. Dùng cảnh điều khiển vị trí của [OpenArm V2 Pedestal](https://github.com/enactic/openarm_mujoco) sau khi kiểm tra model đã cài. Chỉ ghi ảnh quan sát từ MuJoCo và lệnh thực tế sau giới hạn làm dữ liệu học. Không tự hút kẹp vào hộp hoặc dịch vật để tạo thành công.
 
 | Phương án thử | Cách lấy vị trí tay | Điều kiện và lỗi cần đo |
 |---|---|---|
-| [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) + depth | Dùng các điểm mốc trên ảnh màu để xác định điểm đại diện lòng bàn tay. Căn ảnh độ sâu với ảnh màu, lấy trung vị độ sâu hợp lệ rồi [chuyển pixel và độ sâu thành XYZ](https://dev.realsenseai.com/docs/projection-in-intel-realsense-sdk-20) bằng thông số nội tại tương ứng. | Không gắn vật lên tay. Dễ sai khi ngón che nhau, vùng đo chứa nền hoặc thiếu độ sâu. Không dùng trực tiếp tọa độ tương đối của bàn tay như tọa độ camera. |
+| MediaPipe trên webcam RGB | Tính tâm lòng bàn tay trong ảnh từ cổ tay và bốn gốc ngón. | Đơn vị pixel. Cần hiệu chuẩn và kiểm chứng riêng trước khi suy ra chuyển động theo mét. |
+| [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) + depth (mở rộng) | Dùng các điểm mốc trên ảnh màu để xác định điểm đại diện lòng bàn tay. Căn ảnh độ sâu với ảnh màu, lấy trung vị độ sâu hợp lệ rồi [chuyển pixel và độ sâu thành XYZ](https://dev.realsenseai.com/docs/projection-in-intel-realsense-sdk-20) bằng thông số nội tại tương ứng. | Không gắn vật lên tay. Dễ sai khi ngón che nhau, vùng đo chứa nền hoặc thiếu độ sâu. Không dùng trực tiếp tọa độ tương đối của bàn tay như tọa độ camera. |
 | [AprilTag](https://github.com/AprilRobotics/apriltag) trên mu bàn tay | Ước lượng vị trí và hướng thẻ bằng kích thước cạnh đo đúng quy ước và nội tại camera. Xoay phần bù từ tâm thẻ đến điểm đại diện tay theo hướng thẻ trước khi cộng vào vị trí. | Phải cố định và hiệu chuẩn thẻ. Nghiêng tay hoặc khuất góc thẻ có thể gây mất dấu. Một thẻ không đo được độ chụm ngón. |
 
 Đề xuất thử MediaPipe trước để dùng chung các điểm mốc cho vị trí và chụm ngón. Khi so sánh, chỉ thay nguồn XYZ, giữ cùng cách nhận chụm ngón, đường đi và số lần lặp. Tách lỗi mất XYZ khỏi lỗi nhận chụm. Dùng các điểm chuẩn độc lập với điểm hiệu chuẩn. Báo sai số 3D và độ rung lúc đứng yên bằng mm, tỷ lệ mất dấu, độ trễ từ khi nhận ảnh đến khi áp lệnh bằng ms trên cùng đồng hồ đơn điệu. So sánh trung vị và phân vị 95. Khi mất dấu, giữ mục tiêu và kẹp rồi lấy lại mốc khi nối lại. Chưa chọn tracker thắng khi chưa đo trên máy thực tế.
@@ -323,6 +324,28 @@ Bổ sung ràng buộc hướng xuống với yaw +90° và bù trọng lực t�
 Với HandCommand giả lập, mỗi 100 bước vật lý ghi một RobotSample. Trạng thái được đọc trước khi ghi ctrl, ảnh được render trước bước vật lý kế tiếp. Đã đọc lại 105 mẫu, ba chuỗi thời gian tăng và đúng thứ tự kênh. Ở bước 8200, góc kẹp đo được −0,17568 rad, vận tốc +0,67635 rad/s và lệnh −0,06443 rad. Ảnh RGB[52] thể hiện kẹp đang đóng. Khoảng cách giữa hai góc phản ánh chuyển động đang diễn ra.
 
 Ở 320×180, tắt bóng đổ giảm p95 từ quan sát đến hoàn tất RGB từ 143,54 xuống 52,18 ms trong hai lượt thử EGL. Tốc độ trung bình đạt thời gian thực nhưng từng lần render vẫn có thể kéo dài hơn chu kỳ phát lệnh 33,3 ms. Chưa đo trễ camera thực.
+
+### Thử nghiệm ảnh màu trên webcam laptop
+
+Trong khi chưa có D415, tác giả dùng [công cụ xem camera](../../tools/openarm/vision.py) để kiểm tra đường nhận ảnh màu trên Ubuntu. Sau khi bỏ năm khung khởi động, chương trình nhận 486 khung 640 × 480 trong 20,035 giây. Tốc độ trung bình tính trên 485 khoảng liên tiếp giữa các lần nhận là **24,21 FPS** khi có hiển thị trực tiếp bằng ffplay. Chương trình chỉ lưu số liệu thời gian trong bộ nhớ, không ghi ảnh ra đĩa.
+
+Ô 80 × 80 pixel giữa ảnh là vùng kiểm tra thủ công. Với ma trận độ sâu giả lập, công cụ đếm đúng 3.200/6.400 pixel bằng 0. Kết quả này chỉ xác minh phép đếm. Webcam chưa cung cấp độ sâu theo mét và chưa có bộ xác định vùng tay tự động.
+
+### Theo dõi bàn tay trên ảnh RGB
+
+MediaPipe Hand Landmarker chạy trên CPU ở chế độ video, theo dõi tối đa một bàn tay. Trên ảnh gốc chưa lật, gốc tọa độ ở góc trên trái, u tăng sang phải và v tăng xuống dưới. Điểm đại diện là trung bình cộng của năm điểm gồm cổ tay (0) và gốc các ngón trỏ, giữa, áp út, út (5, 9, 13, 17). Cách chọn này tránh dùng đầu ngón đang cử động để xác định tâm. Khi không có bộ 21 điểm hợp lệ, chương trình báo NO HAND và không vẽ lại kết quả cũ.
+
+Lượt chạy trực tiếp 640 × 480 nhận 1.131 khung trong 40,008 s, tương ứng 28,24 FPS. Có 772 khung trả về 21 điểm và 359 khung không có kết quả. Không có nhãn xác định khung nào thực sự có tay nên các số đếm này không đo độ chính xác hoặc tỷ lệ mất dấu. Không lưu ảnh. Tọa độ pixel chưa thể dùng trực tiếp cho trường xyz_camera_m của HandCommand.
+
+### Định vị AprilTag bằng webcam đơn
+
+Bộ nhận diện tìm đúng một thẻ thuộc họ 36h11, ID 0. Giao điểm hai đường chéo tứ giác cho tâm chiếu trên ảnh. Nếu thẻ biến mất hoặc có nhiều thẻ cùng ID, chương trình bỏ kết quả của frame đó. Tâm thẻ nằm trên mu bàn tay và có thể lệch tâm lòng bàn tay mà MediaPipe ước lượng. Việc so sánh hai nguồn cần bù độ lệch này.
+
+Để ước lượng vị trí 3D, bộ giải IPPE Square trong OpenCV dùng bốn góc, kích thước cạnh ngoài viền đen, ma trận nội tại và hệ số méo của webcam. Trục X hướng phải, Y hướng xuống, Z hướng ra xa camera. Cần đo cạnh trên vật thật, kể cả khi trình chiếu thẻ trên điện thoại. Nếu chưa có hiệu chuẩn, chương trình chỉ hiển thị pixel.
+
+Trong phép thử ảnh tổng hợp, cạnh 40 mm đặt vuông góc trục nhìn ở độ sâu 400 mm với tiêu cự 800 px cho cạnh chiếu 80 px. Tâm kỳ vọng (20 | −20 | 400) mm, nghiệm đo từ ảnh giả lập (20,043 | −20,043 | 400,854) mm. Kiểm thử cũng xác nhận từ chối ID 1, báo mất khi che nửa thẻ và nhận lại khi bỏ che. Sai số này chỉ phản ánh trường hợp tổng hợp, chưa đo độ chính xác webcam.
+
+Lượt webcam 640 × 480 nhận 1.170 frame trong 45,006 s (25,97 FPS), không có frame nào trả về ID 0. Người dùng xác nhận khung nhận diện bám đúng mã trên điện thoại. Lượt thứ hai ở cùng độ phân giải nhận 1.753 khung trong 60,016 s (29,19 FPS). Bộ nhận diện trả về ID 0 trên 1.345 khung, vắng mặt trên 408 khung. Có 5 lần chuyển từ có sang mất dấu và 4 lần nhận lại sau đó. Lượt đo kết thúc ở trạng thái không thấy thẻ. Không có nhãn về thời gian thẻ thực sự hiện diện nên không thể dùng tỷ lệ khung có ID làm độ chính xác nhận diện.
 
 ## 6. Kết luận
 

@@ -4,11 +4,11 @@
 
 **OpenArm Camera Mimic** là dự án nghiên cứu cá nhân của Nguyễn Văn Nhất về cách dùng chuyển động bàn tay để điều khiển robot mô phỏng và thu dữ liệu cho học bắt chước (*Imitation Learning*).
 
-Mục tiêu là dùng camera Intel RealSense D415 quan sát người thao tác, sau đó cho tay phải và kẹp của OpenArm 2.0 Pedestal gắp và đặt hộp trong MuJoCo. Tay trái giữ ở tư thế ban đầu. Dữ liệu thu được sẽ phục vụ nghiên cứu mô hình kết hợp hình ảnh, ngôn ngữ và hành động (*Vision-Language-Action*, VLA).
+Mục tiêu là dùng webcam RGB trên laptop quan sát người thao tác, sau đó cho tay phải và kẹp của OpenArm 2.0 Pedestal gắp và đặt hộp trong MuJoCo. Tay trái giữ ở tư thế ban đầu. Dữ liệu thu được sẽ phục vụ nghiên cứu mô hình kết hợp hình ảnh, ngôn ngữ và hành động (*Vision-Language-Action*, VLA).
 
 **Hiện có thể chạy** gắp–đặt bằng kịch bản, điều khiển bằng tín hiệu tay giả lập và ghi ảnh RGB đồng bộ với trạng thái, lệnh robot. Cả ba chạy trong MuJoCo trên laptop Intel Iris Xe, không cần D415 hay CUDA.
 
-> **Chỉ mô phỏng.** Chưa tích hợp luồng camera thật. Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
+> **Chỉ mô phỏng.** Chưa ghép webcam với điều khiển robot. Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
 
 [Tiến độ](docs/openarm/STATUS.md) · [Kế hoạch 4 tuần](docs/openarm/ROADMAP.md) · [Báo cáo nghiên cứu](docs/openarm/REPORT.md) · [Quy ước kỹ thuật](docs/openarm/CONTRACT.md)
 
@@ -62,6 +62,33 @@ xdg-open results/day10/preview.png
 
 Lượt thử tạo **105 mẫu ở 10 Hz mô phỏng**. Mỗi [RobotSample](tools/openarm/interfaces.py) ghép ảnh RGB 320 × 180 với `qpos`, `qvel` và `action` tại cùng `sim_step`. Tám kênh lần lượt là J1–J7 tay phải và kẹp. Tại mẫu 52, góc kẹp đo được là −0,17568 rad trong khi lệnh là −0,06443 rad. Ảnh cho thấy kẹp đang đóng.
 
+### Webcam và 21 điểm mốc bàn tay
+
+Sau khi chuẩn bị môi trường dự án và FFmpeg, chạy phần cài đặt dưới đây một lần. Model nằm cục bộ trong `results/models`.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+sudo apt install ffmpeg curl
+.venv/bin/python -m pip install matplotlib certifi opencv-python-headless==4.14.0.94
+.venv/bin/python -m pip install --target .venv/vision --no-deps mediapipe==1.5.0 opencv-contrib-python==5.1.0.95 flatbuffers==25.12.19 absl-py sounddevice cffi pycparser
+mkdir -p results/models
+curl -fLsS https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -o results/models/hand_landmarker.task
+```
+
+Nhấn Q để thoát. Dấu cộng xanh nhạt là tâm bàn tay theo pixel. Ảnh chỉ xử lý trong bộ nhớ. Chương trình chưa gửi lệnh robot.
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/vision.py --source webcam --hands --seconds 40
+```
+
+Để theo dõi AprilTag 36h11 ID 0 theo pixel, chạy
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+.venv/bin/python tools/openarm/vision.py --source webcam --tag --seconds 60
+```
+
 ### Kiểm tra nhanh
 
 ```bash
@@ -78,7 +105,7 @@ Kết quả mong đợi gồm `OK`, `PASS 9 synthetic commands` và `PASS script
 ```mermaid
 flowchart TD
     H["Tín hiệu tay giả lập"] -->|HandCommand| M
-    D["D415 · RGB và độ sâu"] -.-> T["Theo dõi bàn tay và nhận diện chụm ngón"]
+    D["Webcam RGB"] -.-> T["Theo dõi bàn tay và nhận diện chụm ngón"]
     T -. HandCommand .-> M["Ánh xạ tọa độ và giới hạn vùng với tới"]
     M --> K["Động học nghịch · Tính góc khớp"]
     K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
@@ -88,9 +115,9 @@ flowchart TD
     O -.-> P["Phát lại lệnh trong MuJoCo và so sánh kết quả"]
 ```
 
-D415 cung cấp tín hiệu điều khiển từ người thao tác. Ảnh quan sát của robot sẽ được tạo trong MuJoCo. [Quy ước kỹ thuật](docs/openarm/CONTRACT.md) mô tả hai giao diện dữ liệu, cách xử lý mất dấu và cách đồng bộ thời gian.
+Webcam là nguồn ảnh bàn tay. D415 là hướng mở rộng khi có thiết bị. Ảnh quan sát của robot sẽ được tạo trong MuJoCo. [Quy ước kỹ thuật](docs/openarm/CONTRACT.md) mô tả hai giao diện dữ liệu, cách xử lý mất dấu và cách đồng bộ thời gian.
 
-Đường nét đứt là phần chưa tích hợp. Cần đọc RGB và depth từ D415, so sánh MediaPipe với AprilTag, hiệu chuẩn tọa độ và nhận diện chụm ngón. File NumPy hiện tại dùng để kiểm tra đồng bộ. Quy trình OpenArm Dataset, replay và chuyển LeRobot vẫn đang chờ triển khai.
+Đường nét đứt là phần chưa tích hợp. Cần so sánh MediaPipe với AprilTag, hiệu chuẩn tọa độ và nhận diện chụm ngón. File NumPy hiện tại dùng để kiểm tra đồng bộ. Quy trình OpenArm Dataset, replay và chuyển LeRobot vẫn đang chờ triển khai.
 
 ## Tùy chọn · Khảo sát dữ liệu LeRobot trên OpenArm Cell
 

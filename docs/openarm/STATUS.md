@@ -137,6 +137,8 @@ Mốc tay giả lập trong hệ camera (0,04 | −0,02 | 0,54) m. Mốc robot l
 
 **Day 05 · Hoàn thành 3/3 bước mô phỏng** · Ubuntu 24.04.5 LTS, chạy headless. [Giao tiếp Vision](CONTRACT.md) · [Số liệu FK](REPORT.md#động-học-thuận-của-kẹp-phải)
 
+**Vision bổ sung · AprilTag 36h11 ID 0.** Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --tag --seconds 45`. Thẻ cục bộ trong `results/day05/tag36h11-id0.pdf` (cạnh viền đen thiết kế 40 mm) và PNG cùng tên. Webcam 640 × 480, 1.170 frame trong 45,006 s, 25,97 FPS, 0 frame có ID 0. Chưa xác nhận thẻ đã nằm trong ảnh. Lượt thứ hai với `--seconds 60` nhận ID 0 trong 1.345/1.753 frame (60,016 s, 29,19 FPS), 5 lần mất dấu và 4 lần nhận lại. Nhất xác nhận khung bám đúng mã trên điện thoại. Cuối lượt không thấy thẻ. Chưa hiệu chuẩn, chỉ dùng pixel. 10/10 test đạt, gồm nhận lại thẻ và ước lượng XYZ trên ảnh giả lập.
+
 Từ thư mục gốc, chạy lần lượt:
 
 ```bash
@@ -152,6 +154,8 @@ Từ thư mục gốc, chạy lần lượt:
 - Ma trận thử và trần Z home + 0,10 m chưa được hiệu chuẩn. Chưa đo D415, thử che AprilTag hay xác nhận vùng với tới. Cảnh báo prefix XML cũ không cản trở kiểm thử. Cần xác định TCP trước khi dùng IK.
 
 **Day 04 · Hoàn thành 4/4 bước điều khiển mô phỏng** · [Log 34 mẫu](../../results/day04/controls.csv) · [Phương pháp và kết quả](REPORT.md#điều-khiển-từng-khớp-phải)
+
+**Vision bổ sung · Webcam RGB và MediaPipe.** Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --hands --seconds 40` từ gốc repo. MediaPipe 1.5.0 CPU, OpenCV Contrib 5.1.0 trong .venv/vision. Đã đo 1.131 frame trong 40,008 s, 28,24 FPS, 772 frame có 21 điểm và 359 frame NO HAND. Không lưu ảnh. Kiểm thử ảnh trống và tâm giả lập (200, 200) px đạt. Chờ Nhất xác nhận hiển thị. Chưa có XYZ theo mét, chưa phát HandCommand. Phần AprilTag được ghi ở Day 05.
 
 - Chạy từ gốc dự án với `.venv/bin/python tools/openarm/view_pedestal.py --keyboard`. Nhất xác nhận các phím hoạt động trên Ubuntu. Viewer thoát mã 0.
 
@@ -178,7 +182,8 @@ Từ thư mục gốc, chạy lần lượt:
 - Chọn Live Shadowing với XYZ tương đối, hướng gắp cố định và chụm ngón. MediaPipe + depth và AprilTag cần được so sánh bằng phép đo thực tế.
 - Chạy `.venv/bin/python tools/openarm/retargeting.py` và `.venv/bin/python -m unittest discover -s tests -v`. Đã chạy lại, đạt 8/8. Hình `results/day02/retargeting-3d.png` có 25/81 mẫu bị giới hạn X. Lệnh tạo hình nằm trong phụ lục báo cáo.
 - Ma trận, vùng làm việc và ngưỡng 0,2 s, 0,7 chỉ dùng để thử. Chưa đo D415, chạy MuJoCo, IK hoặc thu demo chính thức. A/B là vai trò mô-đun trong dự án cá nhân.
-- Kiểm tra RGB/depth, căn ảnh, đo FPS và pixel thiếu độ sâu của D415 được hoãn theo phạm vi Day 03 chỉ mô phỏng.
+- **Vision bổ sung · Webcam RGB.** Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --seconds 20` từ gốc repo (OpenCV headless và ffplay). Nhận 486 frame 640 × 480 trong 20,035 s, 24,21 FPS sau 5 frame khởi động. Chỉ hiển thị, không lưu hình. Nhất đã xác nhận cửa sổ hiển thị bình thường.
+- Đã cài `pyrealsense2==2.59.2.11152` trong .venv. USB và SDK không thấy D415. Khi có thiết bị dùng `--source d415`. Chưa xác minh căn depth theo RGB hoặc độ sâu tại tay. Thử mảng giả có 3.200 pixel thiếu trong ô 80 × 80 cho kết quả đúng 50%.
 
 **Day 01 hoàn thành 6/6 bước** · Đọc và đối chiếu episode 0 của OpenArm Cell trên CPU. Xem [báo cáo và bảng ánh xạ](REPORT.md), [hướng dẫn tiếng Việt](../../README.md) hoặc [English](../../README.en.md).
 
