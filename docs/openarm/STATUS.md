@@ -1,5 +1,28 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
 
+**Day 08 · Hoàn thành 4/4 bước dựng cảnh và kiểm tra tầm với trong MuJoCo** · [Log ba điểm](../../results/day08/reach.csv) · [Phân tích và lần thử gặp va chạm](REPORT.md#tầm-với-của-trung-điểm-hai-má-kẹp)
+
+Từ thư mục gốc, chạy từng lệnh. Nhất đã xem các điểm trong Viewer. Dùng `--scene` để thả lại hộp (0), mở (O), đóng (C). Trong `--reach`, 0 reset, 1 trên hộp, 2 tại hộp, 3 trên đích. Mỗi điểm bắt đầu từ home.
+
+```bash
+.venv/bin/python tools/openarm/view_pedestal.py --scene
+.venv/bin/python tools/openarm/view_pedestal.py --reach
+.venv/bin/python tools/openarm/view_pedestal.py --check-scene
+.venv/bin/python tools/openarm/view_pedestal.py --check-contacts
+.venv/bin/python tools/openarm/view_pedestal.py --check-reach
+```
+
+- XYZ world (m) của tâm mặt bàn (0,35 | −0,22 | 0,28), tâm hộp lúc thả (0,32 | −0,16 | 0,37), tâm đích (0,32 | −0,32 | 0,28). Hộp cạnh 60 mm, khối lượng 100 g. Sau 1 s, Z tâm hộp 0,3098922 m, 4 điểm tựa. Kẹp mở hết tại home đạt 139,099 mm. Không có contact robot–bàn trong 2.000 bước thử tại home.
+- Thử mở hết và nhắm tâm hộp Z = 0,310 m gây chạm bàn và đế kẹp chạm hộp. Chuyển sang grip 0,65, nâng điểm tại hộp 20 mm. Cả ba lượt đã chỉnh đều không có contact robot–bàn hay robot–hộp. Đã chạy lại ba lệnh headless, `--check-lift` và 8/8 unit test hiện có. `--check-reach` tạo lại CSV.
+
+| Điểm XYZ world (m) | FK (mm) | Sau vật lý (mm) | Lệch hướng xuống | Khe kẹp (mm) |
+|---|---:|---:|---:|---:|
+| Trên hộp (0,32 / −0,16 / 0,41) | 0,062 | 15,002 | 76,20° | 93,43 |
+| Tại hộp (0,32 / −0,16 / 0,33) | 0,299 | 16,297 | 60,37° | 93,28 |
+| Trên đích (0,32 / −0,32 / 0,41) | 0,070 | 17,990 | 74,89° | 93,41 |
+
+Còn cảnh báo prefix XML và sai số khi chịu tải. IK chỉ điều khiển XYZ. Cần kiểm tra hướng tiếp cận và độ sâu bằng Viewer trước khi thử đóng kẹp lên vật. Chưa thực hiện chuỗi gắp–đặt, chưa so sánh tracking D415.
+
 **Day 07 · Hoàn thành 3/3 bước thử IK vị trí** · [Log XYZ world và sai số](../../results/day07/ik.csv). Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-ik` từ gốc dự án. Mỗi ca CSV bắt đầu từ home. X đích 0,216 m và Y đích −0,1525 m.
 - Đã khôi phục nhóm hiển thị mặc định 0–3 khi dùng phím số trong Viewer. Render EGL với camera cố định khớp ảnh gốc sau khi giả lập đổi nhóm. Nhất đã kiểm tra xong các phím trên bản sửa.
 

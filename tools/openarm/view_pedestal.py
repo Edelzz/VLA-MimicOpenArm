@@ -25,8 +25,85 @@ def reset_home(model, data):
     mujoco.mj_forward(model, data)
 
 
-def load_home():
-    model = mujoco.MjModel.from_xml_path(str(XML))
+TABLE_Z = 0.28
+HALF_EDGE = 0.03
+CUBE_START = [0.32, -0.16, TABLE_Z + HALF_EDGE + 0.06]
+GOAL = [0.32, -0.32, TABLE_Z]
+
+
+def tabletop_model():
+    """Extend the packaged Pedestal scene in memory, preserving its home pose."""
+    spec = mujoco.MjSpec.from_file(str(XML))
+    box = mujoco.mjtGeom.mjGEOM_BOX
+    table = spec.worldbody.add_body(name="table", pos=[0.35, -0.22, TABLE_Z - 0.02])
+    table.add_geom(name="table_top", type=box, size=[0.19, 0.21, 0.02],
+                   rgba=[0.74, 0.72, 0.65, 1])
+    leg = (TABLE_Z - 0.04) / 2
+    for x in (-0.16, 0.16):
+        for y in (-0.18, 0.18):
+            table.add_geom(type=box, pos=[x, y, -leg - 0.02], size=[0.014, 0.014, leg],
+                           rgba=[0.20, 0.26, 0.32, 1])
+    # A site is visual only. Offset its top slightly to avoid z-fighting.
+    spec.worldbody.add_site(name="goal", type=box, pos=GOAL, size=[0.06, 0.06, 0.0005],
+                            rgba=[0.02, 0.72, 0.43, 0.85])
+    cube = spec.worldbody.add_body(name="cube", pos=CUBE_START)
+    cube.add_freejoint(name="cube_free")
+    cube.add_geom(name="cube_box", type=box, size=[HALF_EDGE]*3, mass=0.1,
+                  rgba=[1, 0.27, 0.035, 1])
+    # The appended free joint adds XYZ and a unit quaternion (w, x, y, z).
+    home = next(key for key in spec.keys if key.name == "home")
+    home.qpos = [*home.qpos, *CUBE_START, 1, 0, 0, 0]
+    return spec.compile()
+
+
+def scene_camera(cam):
+    cam.lookat[:] = [0.23, -0.16, 0.40]
+    cam.azimuth, cam.elevation, cam.distance = 137, -28, 1.32
+
+
+def run_scene(model, data, show):
+    import numpy as np
+
+    print("World (m) | table Z:", TABLE_Z, "| cube:", np.round(CUBE_START, 6), "| goal:", GOAL)
+    if not show:
+        z = []
+        for i in range(100):
+            mujoco.mj_step(model, data, nstep=round(0.01 / model.opt.timestep))
+            pos = data.joint("cube_free").qpos[:3]
+            z.append(pos[2])
+            if i in (4, 9, 19, 49, 99):
+                print(f"t={data.time:.2f}s cube XYZ (m)={pos.round(7)}")
+        spread = np.ptp(z[-20:])
+        np.testing.assert_allclose(pos, [*CUBE_START[:2], TABLE_Z + HALF_EDGE],
+                                   atol=0.001, rtol=0)
+        np.testing.assert_array_equal(data.ctrl, model.key("home").ctrl)
+        if not (z[0] > z[9] > z[-1] and spread < 0.0001):
+            raise RuntimeError("Cube did not settle")
+        print(f"PASS drop, final 0.2 s Z range={spread*1000:.6f} mm")
+        return
+
+    import mujoco.viewer as viewer
+    keys = SimpleQueue()
+    print("Viewer | 0: reset home and replay drop | O: open | C: close", flush=True)
+    with viewer.launch_passive(model, data, key_callback=keys.put,
+                               show_left_ui=False, show_right_ui=False) as window:
+        with window.lock():
+            scene_camera(window.cam)
+        while window.is_running():
+            start = time.monotonic()
+            while not keys.empty():
+                key = keys.get()
+                if key == ord("0"):
+                    reset_home(model, data)
+                elif key in (ord("O"), ord("C")):
+                    data.actuator("right_finger1_ctrl").ctrl[0] = grip_target(model, int(key == ord("O")))
+            mujoco.mj_step(model, data, nstep=10)
+            sync_controls(window)
+            time.sleep(max(0., 10 * model.opt.timestep - (time.monotonic() - start)))
+
+
+def load_home(*, tabletop=False):
+    model = tabletop_model() if tabletop else mujoco.MjModel.from_xml_path(str(XML))
     data = mujoco.MjData(model)
     reset_home(model, data)
     home = model.key("home").id
@@ -101,10 +178,66 @@ def grip_target(model, grip):
     return min(high, max(low, closed + grip * (opened - closed)))
 
 
-def finger_gap_mm(model, data):
+def finger_gap_mm(model, data, endpoints=None):
     inner = model.geom("finger_inner_right_collision_00").id
     outer = model.geom("finger_outer_right_collision_00").id
-    return 1000 * mujoco.mj_geomDistance(model, data, inner, outer, 1.0, None)
+    return 1000 * mujoco.mj_geomDistance(model, data, inner, outer, 1.0, endpoints)
+
+
+def check_contacts(model, data):
+    """Check every physics step during settling and unloaded opening at home."""
+    import numpy as np
+
+    reset_home(model, data)
+    table = model.body("table").id
+    top = model.geom("table_top").id
+    cube = model.geom("cube_box").id
+    side = 2 * model.geom_size[cube, 0]
+    unexpected = set()
+    samples = []
+    steps = round(1 / model.opt.timestep)
+    expected = model.key("home").ctrl.copy()
+    for phase in ("settle", "open"):
+        if phase == "open":
+            expected[model.actuator("right_finger1_ctrl").id] = grip_target(model, 1.)
+            data.ctrl[:] = expected
+        for i in range(steps):
+            mujoco.mj_step(model, data)
+            mujoco.mj_forward(model, data)
+            support = []
+            for contact in data.contact:
+                a, b = contact.geom
+                if model.geom_bodyid[b] == table:
+                    a, b = b, a
+                if model.geom_bodyid[a] != table:
+                    continue
+                if a == top and b == cube:
+                    support.append(contact.dist)
+                else:
+                    unexpected.add((model.body(model.geom_bodyid[b]).name, model.geom(b).name))
+            if phase == "open" or i >= steps * 0.8:
+                if not support:
+                    raise AssertionError(f"Cube lost table support at t={data.time}")
+                samples.append(data.joint("cube_free").qpos.copy())
+        np.testing.assert_array_equal(data.ctrl, expected)
+        print(f"{phase} t={data.time:.3f}s | cube XYZ (m)={samples[-1][:3].round(7)} "
+              f"| support points={len(support)} | min dist={min(support)*1000:.4f} mm "
+              f"| fingertip gap={finger_gap_mm(model, data):.3f} mm")
+
+    samples = np.asarray(samples)
+    np.testing.assert_allclose(samples[:, :3] - [*CUBE_START[:2], TABLE_Z + side/2],
+                               0, atol=0.001)
+    np.testing.assert_allclose(samples[:, 3:], np.broadcast_to([1, 0, 0, 0], samples[:, 3:].shape),
+                               atol=1e-4)
+    endpoints = np.empty(6)
+    gap = finger_gap_mm(model, data, endpoints)
+    print("Closest fingertip points, world (m):", endpoints.reshape(2, 3).round(6))
+    print(f"Cube side={side*1000:.1f} mm | spare width={gap-side*1000:.3f} mm")
+    print(f"Cube XYZ peak-to-peak (mm): {np.ptp(samples[:, :3], axis=0)*1000}")
+    print(f"Unexpected table contacts over {2*steps} steps: {unexpected or 'none'}")
+    if unexpected or not gap > side * 1000:
+        raise AssertionError("Check table contacts or fingertip clearance")
+    print("PASS stable cube, unloaded opening and table contacts at home")
 
 
 class ArmKeys:
@@ -542,7 +675,12 @@ def marker_viewer(model, data, home, cases):
             time.sleep(1/60)
 
 
-def solve_xyz(model, data, target, *, max_steps=100, tolerance=0.0005, damping=0.02):
+def jaw_center(data):
+    return (data.geom("finger_inner_right_collision_00").xpos
+            + data.geom("finger_outer_right_collision_00").xpos) / 2
+
+
+def solve_xyz(model, data, target, *, jaws=False, max_steps=100, tolerance=0.0005, damping=0.02):
     """Position-only DLS in world metres. Never change the live simulation."""
     import numpy as np
 
@@ -560,7 +698,8 @@ def solve_xyz(model, data, target, *, max_steps=100, tolerance=0.0005, damping=0
     full = np.empty((3, model.nv))
     for step in range(max_steps + 1):
         mujoco.mj_forward(model, trial)
-        error = target - trial.site_xpos[site]
+        point = jaw_center(trial) if jaws else trial.site_xpos[site]
+        error = target - point
         distance = np.linalg.norm(error)
         if distance <= tolerance:
             command = data.ctrl.copy()
@@ -568,7 +707,11 @@ def solve_xyz(model, data, target, *, max_steps=100, tolerance=0.0005, damping=0
             return command, step, distance
         if step == max_steps or not np.isfinite(distance):
             break
-        mujoco.mj_jacSite(model, trial, full, None, site)
+        if jaws:
+            # Finger angles are fixed during IK, so the midpoint is rigid in the hand frame.
+            mujoco.mj_jac(model, trial, full, None, point, model.site_bodyid[site])
+        else:
+            mujoco.mj_jacSite(model, trial, full, None, site)
         jac = full[:, dofs]
         dq = jac.T @ np.linalg.solve(jac @ jac.T + damping**2 * np.eye(3), error)
         dq *= math.radians(2) / max(math.radians(2), np.max(np.abs(dq)))
@@ -680,9 +823,121 @@ def run_ik(model, data, show, lift_only=False):
                 time.sleep(1/60)
 
 
+def run_reach(model, data, show):
+    """Independent open-jaw reach probes, with no grasp or transport."""
+    import numpy as np
+
+    targets = {
+        "1": ("above_cube", np.array([*CUBE_START[:2], TABLE_Z + .13])),
+        "2": ("at_cube", np.array([*CUBE_START[:2], TABLE_Z + .05])),
+        "3": ("above_goal", np.array([*GOAL[:2], TABLE_Z + .13])),
+    }
+    site = data.site("right_ee_control_point")
+    bodies = [model.body(i).name for i in range(model.nbody)]
+    motors = [model.actuator(f"right_joint{i}_ctrl").id for i in range(1, 8)]
+    grip_id = model.actuator("right_finger1_ctrl").id
+
+    def probe(key, window=None):
+        name, target = targets[key]
+        reset_home(model, data)
+        data.ctrl[grip_id] = grip_target(model, .65)
+        hits = {}
+
+        def advance(seconds, command=None):
+            count = round(seconds / model.opt.timestep)
+            start = time.monotonic()
+            initial = data.ctrl.copy()
+            for i in range(count):
+                if command is not None:
+                    fraction = min(1., i * model.opt.timestep / .75)
+                    data.ctrl[motors] = initial[motors] + fraction * (command[motors] - initial[motors])
+                mujoco.mj_step(model, data)
+                for contact in data.contact:
+                    a, b = sorted(bodies[model.geom_bodyid[g]] for g in contact.geom)
+                    if a.startswith("openarm_left_ee_") and b.startswith("openarm_left_ee_"):
+                        continue
+                    if a.startswith("openarm_") or b.startswith("openarm_"):
+                        hits[(a, b)] = round(data.time, 4)
+                if window is not None and (i+1) % 10 == 0:
+                    if not window.is_running():
+                        return False
+                    mujoco.mj_forward(model, data)
+                    with window.lock():
+                        window.user_scn.ngeom = 0
+                        draw_marker(window.user_scn, jaw_center(data), target)
+                    sync_controls(window)
+                    time.sleep(max(0., start + (i+1)*model.opt.timestep - time.monotonic()))
+            mujoco.mj_forward(model, data)
+            return True
+
+        if not advance(1.):
+            return
+        command, steps, residual = solve_xyz(model, data, target, jaws=True)
+        print(f"{name} target (m)={target} iterations={steps} IK={1000*residual:.3f} mm")
+        if command is None:
+            raise RuntimeError(f"Cannot reach {name}, previous controls retained")
+        if not advance(1.5, command):
+            return
+        np.testing.assert_allclose(data.ctrl, command, rtol=0, atol=1e-12)
+        center = jaw_center(data)
+        axis = -site.xmat.reshape(3, 3)[:, 2]
+        tilt = math.degrees(math.acos(np.clip(-axis[2], -1., 1.)))
+        error = np.linalg.norm(target - center) * 1000
+        gap = finger_gap_mm(model, data)
+        print(f"jaw midpoint={center.round(6)} site={site.xpos.round(6)} m error={error:.3f} mm")
+        print(f"approach={axis.round(4)} tilt from down={tilt:.2f} deg "
+              f"gap={gap:.2f} mm contacts (last time s)={hits}", flush=True)
+        # Keep the initial finger-to-finger contact separate from scene contacts.
+        return [name, *target, steps, residual*1000, *center, error, *axis, tilt, gap,
+                int(any("table" in pair for pair in hits)),
+                int(any("cube" in pair for pair in hits))]
+
+    if not show:
+        rows = [probe(key) for key in targets]
+        path = Path(__file__).resolve().parents[2] / "results/day08/reach.csv"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", newline="") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(["case", "target_x_m", "target_y_m", "target_z_m", "iterations",
+                             "fk_residual_mm", "jaw_x_m", "jaw_y_m", "jaw_z_m", "error_mm",
+                             "axis_x", "axis_y", "axis_z", "tilt_deg", "gap_mm",
+                             "robot_table_contact", "robot_cube_contact"])
+            writer.writerows(rows)
+        print("Reach log:", path)
+        return
+    import mujoco.viewer as viewer
+    keys = SimpleQueue()
+    print("1 above cube | 2 at cube | 3 above goal | 0 reset", flush=True)
+    with viewer.launch_passive(model, data, key_callback=keys.put,
+                               show_left_ui=False, show_right_ui=False) as window:
+        with window.lock():
+            scene_camera(window.cam)
+            window.cam.distance = .92
+        keys.put(ord("1"))
+        while window.is_running():
+            if not keys.empty():
+                key = keys.get()
+                if key == ord("0"):
+                    reset_home(model, data)
+                    mujoco.mj_step(model, data, nstep=round(1/model.opt.timestep))
+                    mujoco.mj_forward(model, data)
+                    with window.lock():
+                        window.user_scn.ngeom = 0
+                elif ord("1") <= key <= ord("3"):
+                    probe(chr(key), window)
+            else:
+                sync_controls(window)
+                time.sleep(1/60)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--reach", action="store_true", help="View three independent tabletop IK probes")
+    modes.add_argument("--check-reach", action="store_true", help="Measure tabletop IK reach")
+    modes.add_argument("--check-contacts", action="store_true", help="Check cube support and open gap")
+    modes.add_argument("--scene", action="store_true", help="View tabletop, cube and goal")
+    modes.add_argument("--check-scene", action="store_true", help="Check free fall and settling")
     modes.add_argument("--check-ik", action="store_true", help="Validate three IK cases and save CSV")
     modes.add_argument("--ik-lift", action="store_true", help="Replay the 3 cm lift in Viewer")
     modes.add_argument("--check-lift", action="store_true", help="Measure 3 cm lift without Viewer")
@@ -700,7 +955,17 @@ def main():
     modes.add_argument("--headless", action="store_true", help="Run 100 physics steps without a window")
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
-    model, data = load_home()
+    tabletop = args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
+    model, data = load_home(tabletop=tabletop)
+    if args.reach or args.check_reach:
+        run_reach(model, data, args.reach)
+        return
+    if args.check_contacts:
+        check_contacts(model, data)
+        return
+    if tabletop:
+        run_scene(model, data, args.scene)
+        return
     if args.ik_lift or args.check_lift or args.check_ik:
         run_ik(model, data, args.ik_lift, args.check_lift)
         return

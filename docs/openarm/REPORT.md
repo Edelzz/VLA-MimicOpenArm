@@ -290,6 +290,28 @@ Damped Least Squares dùng λ = 0,02, giới hạn mỗi khớp 2° mỗi vòng,
 
 Đích cao hơn home 1,5 m bị từ chối sau 100 vòng. Phần dư 889,4022 mm thuộc cấu hình thử cuối cùng, không được đưa vào actuator. Robot giữ lệnh home nên cách đích bị từ chối 1.509,114 mm sau 1 giây. Một lần thử bổ sung với lệnh nâng đã được đặt cũng xác nhận ctrl không đổi. Kiểm thử này xác nhận cơ chế giữ lệnh, chưa đánh giá tránh va chạm.
 
+### Cảnh thử gắp–đặt trên Pedestal
+
+Cảnh mở rộng bằng MjSpec trong bộ nhớ. Bàn cố định có mặt 0,38 × 0,42 m ở Z = 0,28 m. Hộp tự do 0,1 kg có nửa kích thước 0,03 m trên ba trục. Vùng đích 0,12 × 0,12 m là site trực quan. Khối lượng và bố trí là cấu hình thử. Khi giữ các lệnh robot tại home, tâm hộp rơi từ Z = 0,37 m xuống 0,3098922 m sau 1 s. Trong 0,2 s cuối, biên độ Z dưới 0,1 mm với chu kỳ lấy mẫu 10 ms. Chưa đánh giá khả năng gắp.
+
+### Kiểm tra tiếp xúc ở tư thế ban đầu
+
+Sau reset, giữ lệnh home một giây rồi chỉ mở kẹp phải trong một giây. Đọc contact ở từng bước 1 ms. Từ 0,8 s tới 2 s, hộp duy trì tiếp xúc mặt bàn. Tại 1 s và 2 s có 4 điểm tựa, khoảng cách có dấu nhỏ nhất −0,1078 mm. Không có contact robot–bàn. Khoảng cách ngắn nhất giữa hai geom đầu ngón mở là 139,099 mm, dư tổng cộng 79,099 mm so với hộp 60 mm. Đây là độ mở không tải. Cần kiểm tra riêng khi tay tiếp cận hộp.
+
+### Tầm với của trung điểm hai má kẹp
+
+Thử độc lập từ home với kẹp mở hết tại tâm hộp (0,32 | −0,16 | 0,31) m cho nghiệm XYZ nhưng ngón trong chạm bàn và đế kẹp chạm hộp. Giữ bố trí bàn và hộp, đổi grip thành 0,65 và nâng điểm thử tại hộp lên 20 mm. Mỗi lượt mở kẹp 1 s, nội suy lệnh tay phải 0,75 s rồi giữ 0,75 s. Dùng Jacobian tại trung điểm hai geom đầu ngón với góc ngón cố định khi giải. Sai số sau vật lý đo lại bằng trung điểm thực. Độ nghiêng đo từ trục −Z của site tới −Z world.
+
+| Điểm XYZ world (m) | Vòng | FK (mm) | Sau vật lý (mm) | Độ nghiêng |
+|---|---:|---:|---:|---:|
+| 0,32 / −0,16 / 0,41 | 6 | 0,062 | 15,002 | 76,20° |
+| 0,32 / −0,16 / 0,33 | 7 | 0,299 | 16,297 | 60,37° |
+| 0,32 / −0,32 / 0,41 | 9 | 0,070 | 17,990 | 74,89° |
+
+Không ghi nhận robot chạm bàn hay hộp trong ba lượt đã chỉnh. Hai ngón phải tiếp xúc nhau ở bước đầu khi bắt đầu mở. Tại hộp, khe hở 93,28 mm. IK chỉ giới hạn vị trí nên chưa đảm bảo hướng gắp hoặc lực giữ.
+
+[CSV kiểm tra tầm với](../../results/day08/reach.csv) lưu từng điểm từ lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-reach`. Các cột contact bằng 0 khi không ghi nhận tiếp xúc của robot với vật tương ứng trong lượt. Tại điểm sát hộp, trung điểm ngón thấp hơn đích 13,22 mm và lệch theo X khoảng −9,52 mm. Góc nghiêng 60,37° cho thấy cần đánh giá hướng và độ sâu trước khi đóng kẹp. Ba lượt độc lập chưa chứng minh có quỹ đạo liên tục không va chạm.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).
