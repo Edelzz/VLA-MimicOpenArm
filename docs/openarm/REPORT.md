@@ -258,6 +258,20 @@ Hai tình huống được thử độc lập ở mỗi tỷ lệ. Mẫu mất d
 
 Độ nâng trên là thay đổi của mục tiêu so với home. Chưa có bộ giải IK nên chưa đánh giá được sai số bám quỹ đạo.
 
+### Kiểm tra hai mốc của phép ánh xạ tương đối
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-references`. Mẫu HandCommand giả lập đầu tiên có điểm tin cậy 0,91 và tuổi 10 ms. Tọa độ camera (0,04 | -0,02 | 0,54) m thay thế mốc mặc định. Mẫu thứ hai sau 50 ms giữ nguyên tọa độ. Với tỷ lệ 0,5, độ dịch chuyển bằng 0 và đích trùng site home trong world (0,216 | -0,1525 | 0,4769999) m. Thử nghiệm xác nhận cách lấy mốc. Khi độ dịch chuyển bằng 0, mọi phép xoay đều cho cùng kết quả nên chưa thể kết luận về chiều trục hay độ chính xác camera.
+
+### Đối chiếu chiều và tỷ lệ theo từng trục
+
+Với lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-axes`, cả 12 đích giả lập khớp công thức thử Δworld = s (ΔZ, −ΔX, −ΔY) theo thứ tự XYZ camera đầu vào. Thử X và Y hai chiều 80 mm, Z hai chiều 10 mm vì site home chỉ cách cận dưới X 16 mm. Không trục nào bị cắt biên. Nâng tay 80 mm đưa Z đích từ 477 mm đến 517 mm hoặc 557 mm ở tỷ lệ 0,5 hoặc 1. Chưa đo sai số D415 trên điểm chuẩn độc lập. Phép thử chỉ tính mục tiêu, không điều khiển robot.
+
+### Hiển thị đích và xử lý mất dấu
+
+Viewer hiển thị bảy mẫu tính trước với tỷ lệ 1. X và Y giữ ở 0,216 và −0,1525 m. Z của site FK cố định 0,477 m. Đích đứng yên ở 0,477 m, tăng tới 0,557 m khi tay nâng 8 cm và bị chặn ở 0,577 m khi tay nâng 15 cm. Mất dấu và lấy lại mốc đều giữ Z 0,577 m cùng grip 0,8. Khi tay hạ 5 cm từ mốc mới, Z đích còn 0,527 m. Hướng tiếp cận dự kiến là (0, 0, −1) trong world. Góc xoay quanh trục này chưa chốt. Đây là minh họa hướng, chưa xoay tay máy hay giải IK.
+
+Nhất đã kiểm tra Viewer trên Ubuntu. Phép thử với phím 4 yêu cầu Z = 627 mm và cho đích 577 mm. Chênh lệch 50 mm do cắt biên theo cấu hình. Khi kết nối Vision, cần dùng các điểm kiểm tra độc lập với tập hiệu chuẩn để đo sai số camera theo mm. [Bảng đối chiếu sáu hướng và lệnh chạy lại](STATUS.md).
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).

@@ -1,4 +1,33 @@
-# Tiến độ cá nhân · Nguyễn Văn Nhất · 28/12/2026
+# Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
+
+**Day 06 · Hoàn thành 4/4 bước mô phỏng** · Ubuntu 24.04.5 LTS. Nhất đã kiểm tra Viewer. [Phân tích phép ánh xạ](REPORT.md#đối-chiếu-chiều-và-tỷ-lệ-theo-từng-trục) · [HandCommand](CONTRACT.md)
+
+Từ thư mục gốc, chạy từng lệnh. Trong Viewer, phím 1–7 xem lại các mẫu, mặc định là mẫu 3.
+
+```bash
+.venv/bin/python tools/openarm/view_pedestal.py --check-references
+.venv/bin/python tools/openarm/view_pedestal.py --check-axes
+.venv/bin/python tools/openarm/view_pedestal.py --check-markers
+.venv/bin/python tools/openarm/view_pedestal.py --markers
+.venv/bin/python -m unittest discover -s tests
+```
+
+Mốc tay giả lập trong hệ camera (0,04 | −0,02 | 0,54) m. Mốc robot là site phải `right_ee_control_point` tại home trong MuJoCo world (0,216 | −0,1525 | 0,477) m, cách trung điểm đầu ngón khoảng 163,8 mm. Tay đứng yên sau 50 ms giữ đích tại home.
+
+**Độ dịch chuyển từ mốc, đơn vị mm** · Đạt 12/12 phép thử. Không mẫu nào bị cắt biên trong bảng này.
+
+| Tay giả lập | Δ camera | Δ đích world, scale 0,5 | Δ đích world, scale 1 |
+|---|---|---|---|
+| Sang phải | X +80 | Y −40 | Y −80 |
+| Sang trái | X −80 | Y +40 | Y +80 |
+| Hạ | Y +80 | Z −40 | Z −80 |
+| Nâng | Y −80 | Z +40 | Z +80 |
+| Ra xa | Z +10 | X +5 | X +10 |
+| Lại gần | Z −10 | X −5 | X −10 |
+
+- Marker đạt 7/7 mẫu, đã render EGL. Phím 1–7 cho Z đích lần lượt 477, 477, 557, 577, 577, 577, 527 mm. Mẫu 4 yêu cầu 627 mm và bị chặn ở 577 mm. Mẫu 5–6 giữ nguyên đích và grip 0,8 khi mất dấu rồi lấy lại mốc. Tâm vòng xanh là FK, chấm cam là đích. FK giữ ở 477 mm. Mũi tên (0, 0, −1) chỉ hướng tiếp cận từ trên xuống, chưa chốt góc xoay quanh hướng này.
+- Chạy lại `--check-hand`, `--check-fk` và 8/8 unit test đều đạt. Cảnh báo prefix rỗng của XML không cản trở. Chưa chạy IK hay xác minh khả năng với tới.
+- Cần xác nhận với Vision (A) điểm đại diện tay, bù lệch AprilTag, trục camera X phải/Y xuống/Z xa, đơn vị mét, phép xoay sang world và tỷ lệ thao tác. Thống nhất grip 0 đóng/1 mở, thời gian monotonic theo giây, valid và confidence. Tuổi tối đa 0,2 s và ngưỡng 0,7 chỉ dùng thử. Chưa có điểm chuẩn độc lập, sai số D415 theo mm chưa đo. Trước khi điều khiển cần xác nhận TCP và vùng làm việc.
 
 **Day 05 · Hoàn thành 3/3 bước mô phỏng** · Ubuntu 24.04.5 LTS, chạy headless. [Giao tiếp Vision](CONTRACT.md) · [Số liệu FK](REPORT.md#động-học-thuận-của-kẹp-phải)
 

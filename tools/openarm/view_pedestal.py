@@ -10,6 +10,13 @@ from queue import SimpleQueue
 
 import mujoco
 
+if __package__:
+    from .interfaces import HandCommand, HandInput
+    from .retargeting import synthetic_config
+else:
+    from interfaces import HandCommand, HandInput
+    from retargeting import synthetic_config
+
 XML = Path(sys.prefix) / "share/openarm_mujoco/v2/pedestal/pedestal.xml"
 
 
@@ -286,24 +293,75 @@ def check_fk(model, data):
         print(f"{label}: delta XYZ (m)={delta.round(7)}, norm={np.linalg.norm(delta)*1000:.3f} mm")
 
 
-def check_hand(model, data):
-    """Verify synthetic camera commands at the home site, without IK or stepping."""
-    import numpy as np
-
-    if __package__:
-        from .interfaces import HandCommand, HandInput
-        from .retargeting import synthetic_config
-    else:
-        from interfaces import HandCommand, HandInput
-        from retargeting import synthetic_config
-
-    site = data.site("right_ee_control_point")
-    home = site.xpos.copy()
+def hand_config(home):
     config = synthetic_config()
     config["gripper_reference_m"] = home
     # Test-only clearance for the 8 cm lift, not a measured reach limit.
     config["workspace_max_m"][2] = home[2] + 0.10
+    return config
+
+
+def check_hand(model, data, *, references_only=False, axes=False):
+    """Verify synthetic camera commands at the home site, without IK or stepping."""
+    import numpy as np
+
+    site = data.site("right_ee_control_point")
+    home = site.xpos.copy()
+    config = hand_config(home)
     print("SYNTHETIC | world XYZ (m) | no IK | home site:", home.round(7))
+    if references_only or axes:
+        # Use a non-default origin to verify the first sample replaces the placeholder.
+        anchor = HandCommand(1.00, (0.04, -0.02, 0.54), 0., True, 0.91, "synthetic")
+        if axes:
+            # Independent expected directions. Only 16 mm clearance toward world -X.
+            cases = (("X", 80, "Y", [0, -80, 0]),
+                     ("Y", 80, "Z", [0, 0, -80]),
+                     ("Z", 10, "X", [10, 0, 0]))
+            for scale in (0.5, 1.0):
+                stream = HandInput(initial_grip=0., max_age_s=0.2, min_confidence=0.7,
+                                   scale=scale, **config)
+                first = stream.update(anchor, now_s=1.01)
+                np.testing.assert_array_equal(first.xyz_robot_m, home)
+                print(f"scale={scale} | camera delta (mm) -> world delta (mm) | target XYZ (m)")
+                for i, (axis, step, direction, expected) in enumerate(cases):
+                    for n, sign in enumerate((1, -1)):
+                        delta = np.zeros(3)
+                        delta[i] = sign * step
+                        xyz = tuple(np.asarray(anchor.xyz_camera_m) + delta / 1000)
+                        t = anchor.t_capture + (2*i + n + 1) * 0.05
+                        cmd = HandCommand(t, xyz, 0., True, 0.91, "synthetic")
+                        target = stream.update(cmd, now_s=t + 0.01)
+                        if stream.holding or target.limited_axes:
+                            raise AssertionError(f"Held or clipped on camera {axis}")
+                        measured = (target.xyz_robot_m - home) * 1000
+                        np.testing.assert_allclose(measured, sign * scale * np.array(expected),
+                                                   atol=1e-9, rtol=0)
+                        print(f"  {axis} {sign*step:+d} -> {direction} "
+                              f"{measured['XYZ'.index(direction)]:+.1f} | {target.xyz_robot_m.round(7)}")
+            np.testing.assert_array_equal(data.ctrl, model.key("home").ctrl)
+            print("PASS 12/12 synthetic axis checks | camera error: not measured")
+            return
+
+        stream = HandInput(initial_grip=0., max_age_s=0.2, min_confidence=0.7,
+                           scale=0.5, **config)
+        first = stream.update(anchor, now_s=1.01)
+        if stream.holding:
+            raise AssertionError("Reference was rejected")
+        hand0 = stream.mapping["hand_reference_m"].copy()
+        np.testing.assert_array_equal(hand0, anchor.xyz_camera_m)
+        np.testing.assert_array_equal(first.xyz_robot_m, home)
+        stationary = HandCommand(1.05, anchor.xyz_camera_m, 0., True, 0.91, "synthetic")
+        target = stream.update(stationary, now_s=1.06)
+        if stream.holding or stream.last_time != stationary.t_capture or target.limited_axes:
+            raise AssertionError("Stationary sample was rejected or clipped")
+        np.testing.assert_array_equal(target.xyz_robot_m, home)
+        np.testing.assert_array_equal(data.ctrl, model.key("home").ctrl)
+        print("Hand reference XYZ camera (m):", hand0)
+        print("Hand delta XYZ camera (m):", stationary.xyz_camera_m - hand0)
+        print("Target XYZ world (m):", target.xyz_robot_m.round(7))
+        print("PASS stationary target at FK home, scale=0.5")
+        return
+
     reference = HandCommand(1.00, (0., 0., 0.50), 0., True, 1., "synthetic")
     lifted = HandCommand(1.05, (0., -0.08, 0.50), 0.8, True, 1., "synthetic")
     lost = HandCommand(1.10, None, None, False, 0., "synthetic")
@@ -345,9 +403,93 @@ def check_hand(model, data):
     print("PASS MuJoCo remains at home")
 
 
+def marker_cases(model, data):
+    """Replay a synthetic stream once, then inspect its snapshots in any order."""
+    import numpy as np
+
+    home = data.site("right_ee_control_point").xpos.copy()
+    stream = HandInput(initial_grip=0., max_age_s=0.2, min_confidence=0.7,
+                       scale=1., **hand_config(home))
+    # Vertical offsets in cm from the same hand reference as --check-references.
+    cases = []
+    for i, (label, lift, expected) in enumerate([
+        ("Reference", 0, 0), ("Stationary", 0, 0), ("Lift", 8, 8),
+        ("Beyond Z limit", 15, 10), ("Lost tracking", None, 10),
+        ("Re-anchor", 0, 10), ("Lower", -5, 5)
+    ]):
+        t = 1 + i * 0.05
+        valid = lift is not None
+        xyz = (0.04, -0.02 - lift / 100, 0.54) if valid else None
+        grip = (0.8 if i in (2, 3, 6) else 0.) if valid else None
+        cmd = HandCommand(t, xyz, grip, valid, float(valid), "synthetic")
+        target = stream.update(cmd, now_s=t + 0.01)
+        np.testing.assert_allclose(target.xyz_robot_m, home + [0, 0, expected / 100],
+                                   atol=1e-10, rtol=0)
+        if stream.holding != (not valid) or target.grip != (0. if i < 2 else 0.8):
+            raise AssertionError(label)
+        if i == 3 and target.limited_axes != ("Z",):
+            raise AssertionError("Missing Z clamp")
+        print(f"{i+1} {label}: target XYZ (m)={target.xyz_robot_m.round(6)} grip={target.grip}")
+        cases.append((label, target.xyz_robot_m.copy()))
+    np.testing.assert_array_equal(data.ctrl, model.key("home").ctrl)
+    print("FK XYZ world (m):", home.round(6), "| synthetic scale=1 | no IK", flush=True)
+    return home, cases
+
+
+def draw_marker(scene, home, target):
+    import numpy as np
+
+    def geom(pos, radius, rgba):
+        g = scene.geoms[scene.ngeom]
+        mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_SPHERE, np.full(3, radius),
+                           pos, np.eye(3).ravel(), np.array(rgba, dtype=np.float32))
+        scene.ngeom += 1
+        return g
+
+    # Ring in world XZ to keep the site visible through its surrounding housing.
+    for a, b in zip(range(0, 360, 10), range(10, 361, 10)):
+        ends = [home + 0.052 * np.array([math.cos(math.radians(t)), 0.,
+                                         math.sin(math.radians(t))]) for t in (a, b)]
+        g = geom(home, 0.002, [0, 0.92, 1, 1])
+        mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_CAPSULE, 0.002, *ends)
+    orange = [1, 0.35, 0.02, 1]
+    geom(target, 0.012, orange)
+    arrow = geom(target, 0.004, orange)
+    mujoco.mjv_connector(arrow, mujoco.mjtGeom.mjGEOM_ARROW, 0.004,
+                         target + [0, 0, 0.085], target)
+
+
+def marker_viewer(model, data, home, cases):
+    import mujoco.viewer as viewer
+
+    keys = SimpleQueue()
+    keys.put(ord("3"))
+    print("Viewer | 1–7: xem mẫu | xanh: FK | cam: đích | mũi tên: -Z world", flush=True)
+    with viewer.launch_passive(model, data, key_callback=keys.put,
+                               show_left_ui=False, show_right_ui=False) as window:
+        with window.lock():
+            window.cam.lookat[:] = home + [0.04, 0, 0.05]
+            window.cam.azimuth, window.cam.elevation, window.cam.distance = 90, -18, 0.68
+        while window.is_running():
+            while not keys.empty():
+                i = keys.get() - ord("1")
+                if 0 <= i < len(cases):
+                    label, xyz = cases[i]
+                    with window.lock():
+                        window.user_scn.ngeom = 0
+                        draw_marker(window.user_scn, home, xyz)
+                    print(f"{i+1} {label} | target={xyz.round(6)} | FK={home.round(6)} m", flush=True)
+            window.sync()
+            time.sleep(1/60)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--markers", action="store_true", help="Inspect synthetic FK and target markers")
+    modes.add_argument("--check-markers", action="store_true", help="Test marker samples without Viewer")
+    modes.add_argument("--check-axes", action="store_true", help="Check synthetic XYZ axis mapping")
+    modes.add_argument("--check-references", action="store_true", help="Check hand and FK origins")
     modes.add_argument("--check-hand", action="store_true", help="Test synthetic hand input at home")
     modes.add_argument("--check-fk", action="store_true", help="Measure right gripper FK in world space")
     modes.add_argument("--check-controls", action="store_true", help="Test controls and save CSV")
@@ -358,8 +500,13 @@ def main():
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
     model, data = load_home()
-    if args.check_hand:
-        check_hand(model, data)
+    if args.markers or args.check_markers:
+        home, cases = marker_cases(model, data)
+        if args.markers:
+            marker_viewer(model, data, home, cases)
+        return
+    if args.check_hand or args.check_references or args.check_axes:
+        check_hand(model, data, references_only=args.check_references, axes=args.check_axes)
         return
     if args.check_fk:
         check_fk(model, data)
