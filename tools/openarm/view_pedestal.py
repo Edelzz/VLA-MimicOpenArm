@@ -11,10 +11,10 @@ from queue import SimpleQueue
 import mujoco
 
 if __package__:
-    from .interfaces import HandCommand, HandInput
+    from .interfaces import HandCommand, HandInput, RobotSample
     from .retargeting import synthetic_config
 else:
-    from interfaces import HandCommand, HandInput
+    from interfaces import HandCommand, HandInput, RobotSample
     from retargeting import synthetic_config
 
 XML = Path(sys.prefix) / "share/openarm_mujoco/v2/pedestal/pedestal.xml"
@@ -478,6 +478,48 @@ def hand_config(home):
     # Test-only clearance for the 8 cm lift, not a measured reach limit.
     config["workspace_max_m"][2] = home[2] + 0.10
     return config
+
+
+def check_stream(model, data):
+    """Exercise the Vision input contract without driving the arm."""
+    import numpy as np
+
+    reset_home(model, data)
+    mujoco.mj_step(model, data, nstep=round(1 / model.opt.timestep))
+    mujoco.mj_forward(model, data)
+    reference = pick_points(data)["1"][1]
+    stream = HandInput(initial_grip=.65, max_age_s=.2, min_confidence=.7,
+                       scale=.5, **hand_config(reference))
+    anchor = (.04, -.02, .54)
+    # Expected world displacements are independent of the configured matrix.
+    cases = [
+        ("anchor", anchor, 1., (0, 0, 0)),
+        ("+X", (.08, -.02, .54), .65, (0, -20, 0)),
+        ("-X", (.00, -.02, .54), .65, (0, 20, 0)),
+        ("+Y", (.04, .02, .54), .65, (0, 0, -20)),
+        ("-Y", (.04, -.06, .54), .65, (0, 0, 20)),
+        ("+Z", (.04, -.02, .58), .65, (20, 0, 0)),
+        ("-Z", (.04, -.02, .50), .65, (-20, 0, 0)),
+        ("open", anchor, 1., (0, 0, 0)),
+        ("close", anchor, 0., (0, 0, 0)),
+    ]
+    print("synthetic | t_capture monotonic s | camera -> world m | scale=0.5")
+    for label, xyz, grip, delta_mm in cases:
+        time.sleep(.03)
+        cmd = HandCommand(time.monotonic(), xyz, grip, True, .91, "synthetic")
+        target = stream.update(cmd, now_s=time.monotonic())
+        if stream.holding or stream.last_time != cmd.t_capture or target.limited_axes:
+            raise AssertionError(f"{label}: held, dropped or clipped")
+        expected_grip = .65 if label == "anchor" else grip
+        np.testing.assert_allclose(target.xyz_robot_m, reference + np.array(delta_mm)/1000,
+                                   atol=1e-9, rtol=0)
+        np.testing.assert_allclose(target.grip, expected_grip)
+        angle = grip_target(model, target.grip)
+        np.testing.assert_allclose(angle, -.7854 * expected_grip, atol=1e-6)
+        print(f"{label} {cmd} -> XYZ={target.xyz_robot_m.round(6)} "
+              f"grip={target.grip} preview={angle:.6f} rad")
+    np.testing.assert_array_equal(data.ctrl, model.key("home").ctrl)
+    print(f"PASS {len(cases)} synthetic commands | no IK | controls at home")
 
 
 def check_hand(model, data, *, references_only=False, axes=False):
@@ -1135,9 +1177,260 @@ def run_reach(model, data, show, *, waypoints=False):
                 time.sleep(1/60)
 
 
+def synthetic_motion():
+    """30 Hz camera frames. None represents a tick with no new frame."""
+    import numpy as np
+
+    origin = np.array([.04, -.02, .54])
+    previous = np.zeros(3)
+    opening = .65
+    for label, offset, grip in [
+        ("right", [.08, 0, 0], .65),
+        ("up", [.08, -.08, 0], .65),
+        ("away", [.08, -.08, .08], .65),
+        ("close", [.08, -.08, .08], 0.),
+        ("open", [.08, -.08, .08], 1.),
+        ("return", [0, 0, 0], 1.),
+    ]:
+        for frame in range(45):
+            u = min(1., frame / 27)
+            u = u*u*(3-2*u)
+            xyz = origin + previous + u*(np.array(offset)-previous)
+            yield label, tuple(xyz.tolist()), float(opening + u*(grip-opening)), frame == 44
+        previous, opening = np.array(offset), grip
+    yield "lost", None, None, True
+    yield "reanchor", tuple(origin.tolist()), 0., True
+    # Let a delayed frame age past 200 ms without making it a duplicate.
+    for _ in range(9):
+        yield "gap", None, None, False
+    yield "stale", (.12, -.02, .54), 0., True
+    yield "reanchor", tuple(origin.tolist()), 0., True
+    yield "unreachable", (-.78, -.22, 1.10), 0., True
+    for i in range(30):
+        yield "resume", (.04, -.02, .54), 1., i == 29
+
+
+SAMPLE_PATH = Path(__file__).resolve().parents[2] / "results/day10/synthetic.npy"
+RIGHT_JOINTS = [f"openarm_right_joint{i}" for i in range(1, 8)] + ["openarm_right_finger_joint1"]
+RIGHT_MOTORS = [f"right_joint{i}_ctrl" for i in range(1, 8)] + ["right_finger1_ctrl"]
+
+
+class SampleWriter:
+    """Local smoke-test file. Each row is one RobotSample plus channel metadata."""
+    def __init__(self, model, renderer, rows):
+        import numpy as np
+
+        joints = [model.joint(name) for name in RIGHT_JOINTS]
+        self.q = [j.qposadr[0] for j in joints]
+        self.v = [j.dofadr[0] for j in joints]
+        self.ids = [model.actuator(name).id for name in RIGHT_MOTORS]
+        np.testing.assert_array_equal(model.actuator_trnid[self.ids, 0], [j.id for j in joints])
+        self.renderer = renderer
+        self.camera = mujoco.MjvCamera()
+        scene_camera(self.camera)
+        self.camera.distance = .92
+        self.rows = rows
+        self.count = 0
+
+    def observe(self, data, step):
+        self.obs = (step, time.monotonic(), data.qpos[self.q], data.qvel[self.v])
+
+    def capture(self, model, data, t_action):
+        import numpy as np
+
+        step, t_obs, qpos, qvel = self.obs
+        action = data.ctrl[self.ids]
+        limits = model.actuator_ctrlrange[self.ids]
+        if np.any(action < limits[:, 0]) or np.any(action > limits[:, 1]):
+            raise ValueError("Command outside ctrlrange")
+        self.renderer.update_scene(data, camera=self.camera)
+        self.renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = False
+        rgb = self.renderer.render()
+        sample = RobotSample("synthetic-0", step, t_obs, t_action, time.monotonic(),
+                             qpos, qvel, action, rgb)
+        if round(data.time / model.opt.timestep) != step:
+            raise RuntimeError("Physics advanced between observation and RGB")
+        row = self.rows[self.count]
+        for name, value in vars(sample).items():
+            row[name] = value
+        row["joint_names"], row["actuator_names"] = RIGHT_JOINTS, RIGHT_MOTORS
+        row["dt_s"], row["units"] = model.opt.timestep, "rad,rad/s,rad"
+        self.count += 1
+
+
+def inspect_samples():
+    import numpy as np
+
+    rows = np.load(SAMPLE_PATH, mmap_mode="r", allow_pickle=False)
+    for field in ("sim_step", "t_obs", "t_action", "t_rgb"):
+        if not np.all(np.diff(rows[field]) > 0):
+            raise ValueError(f"Non-increasing {field}")
+    if not np.all((rows["t_obs"] <= rows["t_action"]) & (rows["t_action"] <= rows["t_rgb"])):
+        raise ValueError("Invalid timestamp order")
+    if not (np.all(rows["joint_names"] == RIGHT_JOINTS) and
+            np.all(rows["actuator_names"] == RIGHT_MOTORS)):
+        raise ValueError("Channel order mismatch")
+    np.testing.assert_allclose(np.diff(rows["sim_step"])*rows["dt_s"][0], .1)
+    for i, row in enumerate(rows):
+        sample = RobotSample(str(row["episode_id"]), int(row["sim_step"]), row["t_obs"],
+                             row["t_action"], row["t_rgb"], row["qpos"], row["qvel"],
+                             row["action"], row["rgb"])
+        if not np.ptp(sample.rgb):
+            raise ValueError(f"Blank RGB at row {i}")
+        if i in (0, len(rows)//2, len(rows)-1):
+            print(f"rgb[{i}] step={sample.sim_step} obs/action/rgb (s) "
+                  f"{sample.t_obs:.6f}/{sample.t_action:.6f}/{sample.t_rgb:.6f}")
+            for name in ("qpos", "qvel", "action"):
+                print(name, row[name].round(5))
+    from PIL import Image, ImageDraw
+    preview = Image.new("RGB", (960, 224), "#172637")
+    draw = ImageDraw.Draw(preview)
+    for column, i in enumerate((0, len(rows)//2, len(rows)-1)):
+        x = column * 320
+        preview.paste(Image.fromarray(rows["rgb"][i]), (x, 0))
+        draw.text((x+8, 184), f"RGB[{i}]   sim_step {rows['sim_step'][i]}")
+        draw.text((x+8, 201), f"Grip (rad)   qpos {rows['qpos'][i,-1]:.5f}   action {rows['action'][i,-1]:.5f}")
+    preview.save(SAMPLE_PATH.with_name("preview.png"))
+    print(f"PASS {len(rows)} samples {rows['rgb'].shape} "
+          f"RGB delay p95={np.percentile(rows['t_rgb']-rows['t_obs'],95)*1000:.2f}ms")
+
+
+def record_samples(model, data):
+    import numpy as np
+
+    SAMPLE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    dtype = [("episode_id", "U24"), ("sim_step", "i8"), ("dt_s", "f8"),
+             ("joint_names", "U32", 8), ("actuator_names", "U32", 8), ("units", "U16"),
+             *[(key, "f8") for key in ("t_obs", "t_action", "t_rgb")],
+             *[(key, "f8", 8) for key in ("qpos", "qvel", "action")],
+             ("rgb", "u1", (180, 320, 3))]
+    count = sum(i % 3 == 0 for i, _ in enumerate(synthetic_motion()))
+    temp = SAMPLE_PATH.with_suffix(".partial.npy")
+    rows = np.lib.format.open_memmap(temp, mode="w+", dtype=dtype, shape=(count,))
+    with mujoco.Renderer(model, height=180, width=320) as renderer:
+        writer = SampleWriter(model, renderer, rows)
+        renderer.update_scene(data, camera=writer.camera)
+        renderer.render()  # warm up before measuring
+        run_mimic(model, data, writer=writer)
+        if writer.count != count:
+            raise RuntimeError("Incomplete sample stream")
+    rows.flush()
+    temp.replace(SAMPLE_PATH)
+    inspect_samples()
+
+
+def run_mimic(model, data, window=None, writer=None):
+    """Synthetic receiver test. Physics uses fixed dt, rendering skips late frames."""
+    import numpy as np
+
+    reset_home(model, data)
+    dt = model.opt.timestep
+    home = data.ctrl.copy()
+    finger = model.actuator("right_finger1_ctrl").id
+    left = [i for i in range(model.nu) if model.actuator(i).name.startswith("left_")]
+    data.ctrl[finger] = grip_target(model, .65)
+    mujoco.mj_step(model, data, nstep=round(1/dt))
+    mujoco.mj_forward(model, data)
+    ref = pick_points(data)["1"][1]
+    approach, _, _ = solve_xyz(model, data, ref, jaws=True, top_down=True)
+    if approach is None:
+        raise RuntimeError("Approach IK failed")
+    initial = data.ctrl.copy()
+    for i in range(round(2/dt)):
+        u = min(1., i*dt/1.5)
+        data.ctrl[:] = initial + u*u*(3-2*u)*(approach-initial)
+        mujoco.mj_step(model, data)
+    mujoco.mj_forward(model, data)
+    stream = HandInput(initial_grip=.65, max_age_s=.2, min_confidence=.7,
+                       scale=.5, **hand_config(ref))
+    latencies = []
+    received = 0
+    tick = 0
+    print("synthetic | 30 Hz scheduled | receiver -> ctrl | monotonic", flush=True)
+    start = next_render = time.monotonic()
+    for index, (label, xyz, grip, report) in enumerate(synthetic_motion()):
+        before = data.ctrl.copy()
+        held = stream.target
+        cmd = None
+        if label != "gap":
+            captured = time.monotonic() - (.25 if label == "stale" else 0.)
+            cmd = HandCommand(captured, xyz, grip, xyz is not None,
+                              .91 if xyz is not None else 0., "synthetic")
+            received += 1
+        arrival = time.monotonic()
+        record = writer is not None and index % 3 == 0
+        if record:
+            writer.observe(data, round(data.time / dt))
+        target = stream.update(cmd, arrival)
+        reason = "no update"
+        if target is not held:
+            control, _, _ = solve_xyz(model, data, target.xyz_robot_m, jaws=True, top_down=True)
+            if control is None:
+                stream.target = held
+                reason = "IK failed"
+            else:
+                control[finger] = grip_target(model, target.grip)
+                data.ctrl[:] = control
+                applied = time.monotonic()
+                latencies.append((applied-arrival)*1000)
+                reason = "applied"
+        if label in ("lost", "stale", "reanchor", "gap", "unreachable"):
+            np.testing.assert_array_equal(data.ctrl, before)
+            if stream.target is not held or (label == "unreachable" and reason != "IK failed"):
+                raise AssertionError(f"{label}: incorrect hold")
+            if label in ("lost", "stale") and not stream.holding:
+                raise AssertionError(f"{label}: missing hold")
+        elif index and reason != "applied":
+            raise RuntimeError(f"{label}: {reason}")
+        np.testing.assert_array_equal(data.ctrl[left], home[left])
+        if record:
+            # Held commands remain active. Timestamp their explicit reapplication.
+            if reason != "applied":
+                data.ctrl[:] = before
+                applied = time.monotonic()
+            writer.capture(model, data, applied)
+        goal = stream.target.xyz_robot_m
+        # Schedule input on simulation time, never change dt to match the viewer.
+        while tick < round((index+1)/(30*dt)):
+            mujoco.mj_step(model, data)
+            tick += 1
+            stream.update(None, time.monotonic())
+            now = time.monotonic()
+            if window is not None and now >= next_render:
+                if not window.is_running():
+                    return
+                mujoco.mj_forward(model, data)
+                with window.lock():
+                    window.user_scn.ngeom = 0
+                    draw_marker(window.user_scn, jaw_center(data), goal)
+                window.sync()
+                next_render = now + 1/25
+            delay = start + tick*dt - time.monotonic()
+            if delay > .001:
+                time.sleep(delay)
+        mujoco.mj_forward(model, data)
+        if report:
+            measured = jaw_center(data)
+            gap = finger_gap_mm(model, data)
+            error = np.linalg.norm(measured-goal)*1000
+            print(f"{label} {reason} target={goal.round(4)} FK={measured.round(4)} "
+                  f"error={error:.2f}mm gap={gap:.2f}mm", flush=True)
+            if error > 5 or (label == "close" and gap > 5) or (label == "open" and gap < 125):
+                raise AssertionError(f"{label}: physical tracking failed")
+    elapsed = time.monotonic()-start
+    median, p95 = np.percentile(latencies, [50, 95])
+    print(f"PASS synthetic received={received} applied={len(latencies)} wall={elapsed:.3f}s "
+          f"rx={received/elapsed:.2f}Hz physics={tick/elapsed:.1f}Hz RTF={tick*dt/elapsed:.3f} "
+          f"receiver->ctrl median={median:.3f}ms p95={p95:.3f}ms", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--record-mimic", action="store_true", help="Record synthetic samples at 10 Hz")
+    modes.add_argument("--inspect-mimic", action="store_true", help="Read local RobotSample rows")
+    modes.add_argument("--mimic", action="store_true", help="View synthetic HandCommand tracking")
+    modes.add_argument("--check-mimic", action="store_true", help="Check synthetic hand tracking")
     modes.add_argument("--pick", action="store_true", help="Watch scripted pick and place")
     modes.add_argument("--check-pick", action="store_true", help="Run scripted phases headless")
     modes.add_argument("--waypoints", action="store_true", help="View open top-down poses")
@@ -1155,6 +1448,7 @@ def main():
     modes.add_argument("--check-markers", action="store_true", help="Test marker samples without Viewer")
     modes.add_argument("--check-axes", action="store_true", help="Check synthetic XYZ axis mapping")
     modes.add_argument("--check-references", action="store_true", help="Check hand and FK origins")
+    modes.add_argument("--check-stream", action="store_true", help="Validate synthetic Vision input")
     modes.add_argument("--check-hand", action="store_true", help="Test synthetic hand input at home")
     modes.add_argument("--check-fk", action="store_true", help="Measure right gripper FK in world space")
     modes.add_argument("--check-controls", action="store_true", help="Test controls and save CSV")
@@ -1167,17 +1461,28 @@ def main():
     tabletop = args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
     waypoints = args.waypoints or args.check_waypoints
     pick = args.pick or args.check_pick
-    model, data = load_home(tabletop=tabletop or waypoints or pick)
-    if args.check_pick:
-        run_pick(model, data)
+    if args.inspect_mimic:
+        inspect_samples()
         return
-    if args.pick:
+    mimic = args.mimic or args.check_mimic or args.record_mimic
+    model, data = load_home(tabletop=tabletop or waypoints or pick or args.check_stream or mimic)
+    if args.record_mimic:
+        record_samples(model, data)
+        return
+    if args.check_stream:
+        check_stream(model, data)
+        return
+    run_trial = run_mimic if mimic else run_pick
+    if args.check_pick or args.check_mimic:
+        run_trial(model, data)
+        return
+    if args.pick or args.mimic:
         import mujoco.viewer as viewer
         with viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as window:
             with window.lock():
                 scene_camera(window.cam)
                 window.cam.distance = .92
-            run_pick(model, data, window)
+            run_trial(model, data, window)
             while window.is_running():
                 window.sync()
                 time.sleep(1/60)

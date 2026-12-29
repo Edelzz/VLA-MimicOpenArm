@@ -318,6 +318,12 @@ Bổ sung ràng buộc hướng xuống với yaw +90° và bù trọng lực t�
 
 Để xét cả hộp khi xoay, lấy trị tuyệt đối từng phần tử ma trận quay nhân với vector nửa kích thước hộp. Kết quả là nửa độ rộng theo từng trục world. Trừ phần này khỏi khoảng cách từ tâm tới biên gần nhất cho khoảng dư nhỏ nhất 28,580 mm. Trong 2 giây sau khi rút tay, kiểm tra mỗi 1 ms rằng hộp chỉ chạm bàn, nằm trọn trong đích và lệch tối đa 1 mm, 1° so với tư thế đầu khoảng đo. Đây là baseline vật lý cho bố trí cố định. Chưa đánh giá khả năng thích ứng với vị trí mới hay hiệu quả mimic.
 
+### Đồng bộ trạng thái, lệnh và ảnh mô phỏng
+
+Với HandCommand giả lập, mỗi 100 bước vật lý ghi một RobotSample. Trạng thái được đọc trước khi ghi ctrl, ảnh được render trước bước vật lý kế tiếp. Đã đọc lại 105 mẫu, ba chuỗi thời gian tăng và đúng thứ tự kênh. Ở bước 8200, góc kẹp đo được −0,17568 rad, vận tốc +0,67635 rad/s và lệnh −0,06443 rad. Ảnh RGB[52] thể hiện kẹp đang đóng. Khoảng cách giữa hai góc phản ánh chuyển động đang diễn ra.
+
+Ở 320×180, tắt bóng đổ giảm p95 từ quan sát đến hoàn tất RGB từ 143,54 xuống 52,18 ms trong hai lượt thử EGL. Tốc độ trung bình đạt thời gian thực nhưng từng lần render vẫn có thể kéo dài hơn chu kỳ phát lệnh 33,3 ms. Chưa đo trễ camera thực.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).

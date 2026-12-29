@@ -1,12 +1,44 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
 
-**Day 09 · Hoàn thành 3/3 bước · Baseline gắp–đặt bằng kịch bản**
+## Day 10 · Hoàn thành 3/3 bước · Ghép hệ thống
 
-- Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-pick` hoặc thay bằng `--pick` để mở Viewer. Nhất đã xác nhận chuỗi ở Bước 2. Bước 3 đạt 2/2 lượt chấm từ reset (1 headless, 1 Viewer), cùng bố trí, không có pha thất bại. Không tính vào demo mimic.
-- Đáy hộp cách bàn 114,282 mm cuối lift và 114,373 mm cuối transport. Hai má tiếp xúc suốt lift, transport và lower. Kết thúc retreat lúc 10,62 s. Tâm cuối world (0,3188746 / −0,3190568 / 0,3098922) m. Khoảng dư trong đích 28,580 mm. Trong 2 s tiếp theo hộp chỉ chạm bàn, trôi < 0,000001 mm và xoay tối đa 0,000005° so với đầu cửa sổ (dung sai thử 1 mm, 1°).
-- Bước 2 có 2 lượt phát triển headless và 1 Viewer hoàn tất, chưa chấm đủ tiêu chí. Thử lỗi riêng giữ kẹp mở gây timeout close sau 1,50 s đúng dự kiến. 8/8 unit test hiện có đạt. Còn cảnh báo prefix XML khi biên dịch cảnh. Chưa thử thay đổi bố trí. Day 10 mới ghép camera và luồng ghi.
+### Bước 1 · Giao diện Vision → Robotics
 
-**Day 09 · Bước 1/3 · Kiểm tra từng tư thế với kẹp mở**
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-stream`. Chưa tìm thấy mẫu thật từ A. Đạt 9/9 mẫu synthetic qua HandInput, timestamp monotonic (s), valid=True, confidence=0,91. Mốc camera (0,04 / −0,02 / 0,54) m, đích tham chiếu trên hộp (0,32 / −0,16 / 0,409892) m, giữ grip 0,65 ở mẫu đầu. Với scale 0,5, dịch ±40 mm theo X/Y/Z camera cho ∓20 mm Y, ∓20 mm Z, ±20 mm X world. Mở/đóng quy đổi −0,7854/0 rad. Cấu hình thử chưa hiệu chuẩn. Ctrl giữ home. Ở bước này chỉ kiểm tra đầu vào.
+
+### Bước 2 · Theo tay giả lập trong MuJoCo
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --mimic` hoặc thay bằng `--check-mimic`. Đã chạy cả hai, Nhất đã xác nhận Viewer. Vòng xanh là trung điểm má kẹp, mũi tên cam là đích. Mỗi lượt nhận 305 mẫu synthetic, 299 lần áp ctrl, 3 lần đặt mốc, 3 ca giữ lệnh (mất dấu, trễ 250 ms, IK không hội tụ). Lệnh tay trái giữ home. Sai số cuối các động tác phải/lên/ra xa là 0,32/0,86/0,38 mm. Khe đóng/mở 0,05/138,36 mm.
+
+| Chế độ | Nhận (Hz) | Vật lý (Hz) | RTF | Nhận → ctrl trung vị / p95 (ms) |
+|---|---:|---:|---:|---:|
+| Headless | 29,14 | 1000,0 | 1,000 | 3,045 / 3,796 |
+| Viewer | 29,09 | 998,3 | 0,998 | 3,426 / 5,466 |
+
+Phát 30 Hz theo thời gian mô phỏng có khoảng ngắt thử lỗi, bước vật lý 1 ms, Viewer tối đa 25 Hz. Đo bằng monotonic từ lúc nhận tới khi ghi ctrl cho mẫu được áp dụng, chưa gồm camera hoặc phản ứng cơ học. Baseline Day 09 và 8/8 unit test vẫn đạt. Lượt này chưa ghi RGB.
+
+### Bước 3 · Ghi và đọc lại RobotSample
+
+```bash
+cd ~/Projects/VLA-MimicOpenArm
+MUJOCO_GL=egl .venv/bin/python tools/openarm/view_pedestal.py --record-mimic
+.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic
+xdg-open results/day10/preview.png
+```
+
+Ghi lại sẽ thay file thử cục bộ `results/day10/synthetic.npy`. Đã đọc lại 105/105 mẫu synthetic, từ step 3000 đến 13400, cách 100 bước (10 Hz mô phỏng). Kênh J1–J7 phải rồi finger_joint1, qpos/action rad, qvel rad/s, RGB uint8 320×180. Từng chuỗi timestamp tăng, t_obs ≤ t_action ≤ t_rgb. Không bước vật lý giữa quan sát và render. Với lệnh giữ, t_action là lúc áp lại ctrl. Đã mở preview, chờ Nhất xác nhận.
+
+| Ảnh | sim_step | qpos kẹp (rad) | action kẹp (rad) |
+|---|---:|---:|---:|
+| 0 | 3000 | −0,50722 | −0,51051 |
+| 52 | 8200 | −0,17568 | −0,06443 |
+| 104 | 13400 | −0,78088 | −0,78540 |
+
+Hai lượt render EGL và ghi vào file ánh xạ bộ nhớ. Có bóng đổ RTF 0,698, t_rgb − t_obs p95 143,54 ms. Tắt bóng đổ RTF 1,000, vật lý 1000 Hz trung bình, nhận 29,14 Hz, p95 52,18 ms. Không tính chuẩn bị, flush cuối hay mở lại. Render đồng bộ có thể gây trễ từng mẫu. Chưa đo với camera thật, chưa ghi đồng thời Viewer. File thử không dùng làm demo mimic chính thức. Dataset, replay và chuyển LeRobot thuộc tuần 3.
+
+## Day 09 · Hoàn thành 3/3 bước · Baseline gắp–đặt bằng kịch bản
+
+### Bước 1 · Kiểm tra từng tư thế với kẹp mở
 
 Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-waypoints` hoặc thay bằng `--waypoints` để xem phím 1–5, 0 reset. Nhất đã xác nhận cả 5 điểm trong Viewer. Tâm hộp sau reset (0,32 / −0,16 / 0,309892), đích (0,32 / −0,32 / 0,28) m world. Giữ lệnh trái ở home.
 
@@ -19,6 +51,22 @@ Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-waypoints` hoặ
 | 5 Thả | 0,315000 | 0,296 | 0,00 | 28,26 |
 
 IK thêm ràng buộc hướng xuống, yaw +90°, bù trọng lực tĩnh qua actuator. Grip 0,65 cho khe 92,98 mm. Không ghi nhận robot chạm bàn hoặc hộp. Từng điểm reset riêng trước khi chạy chuỗi ở Bước 2.
+
+### Bước 2 · Chạy kịch bản gắp–đặt
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-pick` hoặc thay bằng `--pick` để mở Viewer. Nhất đã xác nhận chuỗi trong Viewer.
+
+- Hai lượt headless và một lượt Viewer hoàn tất chín pha. Các lượt phát triển này chưa được chấm đủ tiêu chí.
+- Khi cố tình giữ kẹp mở, chương trình báo timeout ở pha close sau 1,50 s đúng dự kiến.
+
+### Bước 3 · Kiểm chứng kết quả
+
+- Đạt 2/2 lượt chấm từ reset (1 headless, 1 Viewer) trên cùng bố trí. Không có pha thất bại.
+- Đáy hộp cách bàn 114,282 mm cuối lift và 114,373 mm cuối transport. Hai má tiếp xúc suốt lift, transport và lower. Kết thúc retreat lúc 10,62 s. Tâm cuối world (0,3188746 / −0,3190568 / 0,3098922) m. Khoảng dư trong đích 28,580 mm. Trong 2 s tiếp theo hộp chỉ chạm bàn, trôi < 0,000001 mm và xoay tối đa 0,000005° so với đầu cửa sổ (dung sai thử 1 mm, 1°).
+
+### Kết luận và vấn đề còn lại
+
+Kịch bản đạt tiêu chí trên bố trí đã thử. Các lượt này không tính vào demo mimic. 8/8 unit test hiện có đạt. Còn cảnh báo prefix XML khi biên dịch cảnh. Chưa thử thay đổi bố trí. Phần ghép camera và luồng ghi thuộc Day 10.
 
 **Day 08 · Hoàn thành 4/4 bước dựng cảnh và kiểm tra tầm với trong MuJoCo** · [Log ba điểm](../../results/day08/reach.csv) · [Phân tích và lần thử gặp va chạm](REPORT.md#tầm-với-của-trung-điểm-hai-má-kẹp)
 
