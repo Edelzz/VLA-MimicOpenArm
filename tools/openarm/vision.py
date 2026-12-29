@@ -7,7 +7,7 @@ import subprocess
 import time
 
 # Keep the Vision wheels isolated from the simulation environment.
-if __name__ == "__main__" and ("--hands" in sys.argv or "--compare" in sys.argv):
+if __name__ == "__main__" and ("--hands" in sys.argv or "--compare" in sys.argv or "--pinch" in sys.argv):
     sys.path.insert(0, str(Path(sys.prefix) / "vision"))
 
 import cv2
@@ -473,6 +473,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=20.)
     modes = parser.add_mutually_exclusive_group()
     parser.add_argument("--short-sweep", action="store_true", help="Reduce filter test motion to 9% per side")
+    modes.add_argument("--pinch", action="store_true", help="Calibrate and test pinch gestures")
     modes.add_argument("--compare", choices=("hand","tag"), help="Two guided 2D tracking trials")
     modes.add_argument("--filter-test", action="store_true", help="Compare raw and filtered ID 0")
     modes.add_argument("--tag-pair", action="store_true", help="Static two-tag scale check")
@@ -484,6 +485,16 @@ def main():
     parser.add_argument("--edge-mm", type=float, help="Measured outer black edge in mm")
     modes.add_argument("--hands", action="store_true", help="Draw 21 landmarks and palm center")
     args = parser.parse_args()
+    pinch = None
+    if args.pinch:
+        if args.seconds < 30:
+            parser.error("Use --seconds 60 or longer for the pinch trial")
+        if __package__:
+            from .pinch import PinchTrial
+        else:
+            from pinch import PinchTrial
+        pinch = PinchTrial()
+        args.hands = True
     compare = TrackingTrial(args.compare) if args.compare else None
     if compare:
         if args.seconds < 40:
@@ -564,6 +575,8 @@ def main():
                     points = detect(image, stamp)
                     output, count = image, None
                     draw_hand(output, points)
+                    if pinch:
+                        pinch.update(output, points, stamp)
                 else:
                     output, count = preview(image, depth)
                 if player is None:
@@ -587,6 +600,8 @@ def main():
                     detected += int(found)
                 if count is not None:
                     missing.append(count)
+                if pinch and pinch.done:
+                    break
                 if compare and compare.done:
                     break
                 if trial and trial.done:
@@ -614,6 +629,11 @@ def main():
         parser.exit(1, "Insufficient frames for FPS")
     elapsed = stamps[-1]-stamps[0]
     print(f"source={args.source} frames={len(stamps)} duration={elapsed:.3f}s received={(len(stamps)-1)/elapsed:.2f} FPS")
+    if pinch:
+        try:
+            pinch.report()
+        except RuntimeError as exc:
+            parser.exit(1, str(exc))
     if compare:
         if not compare.done:
             parser.exit(1, "Incomplete comparison. Align target and repeat.\n")

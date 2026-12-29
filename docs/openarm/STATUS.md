@@ -38,6 +38,8 @@ Hai lượt render EGL và ghi vào file ánh xạ bộ nhớ. Có bóng đổ R
 
 ## Day 09 · Hoàn thành 3/3 bước · Baseline gắp–đặt bằng kịch bản
 
+**Vision bổ sung · Pinch Detection.** Chạy `.venv/bin/python tools/openarm/vision.py --source webcam --pinch --seconds 90` từ gốc repo. Lượt đầu thiếu mẫu. Lượt sau thu đủ 60 mẫu mở và 60 mẫu chụm, ngưỡng đóng 0,5107 và mở 0,7503. Ba chu kỳ kiểm tra ở 29,96 FPS, 356/360 frame chấm khớp hướng dẫn. Bốn frame lệch ở lần mở đầu. Đã đọc lại `results/day09/pinch.json` (ngưỡng, thống kê và log đổi lệnh cục bộ). Không lưu ảnh. Baseline `--check-pick` vẫn đạt. Chưa ghép lệnh webcam vào MuJoCo.
+
 ### Bước 1 · Kiểm tra từng tư thế với kẹp mở
 
 Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-waypoints` hoặc thay bằng `--waypoints` để xem phím 1–5, 0 reset. Nhất đã xác nhận cả 5 điểm trong Viewer. Tâm hộp sau reset (0,32 / −0,16 / 0,309892), đích (0,32 / −0,32 / 0,28) m world. Giữ lệnh trái ở home.

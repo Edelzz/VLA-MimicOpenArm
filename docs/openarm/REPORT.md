@@ -408,6 +408,16 @@ Thời gian xử lý tính trên cả frame không có kết quả, không gồm
 
 Ưu tiên MediaPipe cho thử nghiệm chụm ngón vì có cả đầu ngón cái lẫn ngón trỏ và duy trì kết quả trong hai chu kỳ. AprilTag cho thời gian xử lý ngắn hơn và được giữ làm đối chứng hình học. Hai nguồn đo trên hai vật khác nhau, chưa có thẻ gắn cố định trên mu tay để bù lệch đến tâm lòng bàn tay. Chưa kết luận về sai số XYZ hoặc tỷ lệ gắp thành công.
 
+### Nhận diện chụm ngón và khôi phục sau mất dấu
+
+[Bộ nhận diện](../../tools/openarm/pinch.py) chia khoảng cách hai đầu ngón cái và trỏ (4–8) cho khoảng cách hai gốc ngón trỏ và út (5–17) trong ảnh. Bỏ mẫu nếu mất tay hoặc bề rộng dưới 25 px tại độ phân giải 640 × 480. Tỷ số giảm ảnh hưởng của khoảng cách tới camera nhưng vẫn nhạy với tư thế xoay tay.
+
+Lượt đầu thiếu mẫu khi giới hạn thời gian cố định. Lượt sau chờ đủ 60 mẫu hợp lệ mỗi tư thế sau 2 giây chuẩn bị. Trung vị khi mở là 1,4981 và khi chụm là 0,2540. Chia ba khoảng từ phân vị 95 của nhóm chụm đến phân vị 5 của nhóm mở. Đóng khi tỷ số ≤ 0,5107, mở khi ≥ 0,7503. Trong vùng giữa, duy trì trạng thái trước. Nếu mất dấu, kết quả trả về không hợp lệ và bộ nhớ trạng thái không đổi.
+
+Ba chu kỳ độc lập với tập hiệu chỉnh gồm sáu pha dài 3 giây, bỏ giây đầu mỗi pha để người dùng phản ứng. Cả 360 frame được chấm đều hợp lệ. Có 176/180 frame mở và 180/180 frame chụm khớp yêu cầu trên màn hình. Lần mở đầu chuyển trạng thái tại giây 1,17, tạo bốn frame lệch. Không quan sát đảo lệnh lặp lại khi giữ ở năm pha còn lại. Tỷ lệ khớp 98,89% phản ánh một lượt làm theo hướng dẫn, chưa có nhãn độc lập về thời điểm ngón tay thực sự chạm nhau. Thử nghiệm chỉ xuất tín hiệu grip.
+
+**Kiểm tra tiếp theo.** Thử giữ cổ tay đứng yên trong khi chụm và mở ngón, sau đó lặp lại khi di chuyển. Đếm riêng lần đóng nhầm, mở nhầm, mất tín hiệu ngón và dịch chuyển ngoài ý muốn của tâm tay. Khi che tay rồi đưa lại, kiểm tra đích và độ mở ngay trước mất dấu và ở mẫu hợp lệ đầu tiên sau phục hồi. Không suy ra độ chính xác nhận diện ngón từ kết quả đóng mở bằng lệnh giả lập.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).
