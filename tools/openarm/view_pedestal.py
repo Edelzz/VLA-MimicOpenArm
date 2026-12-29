@@ -680,8 +680,8 @@ def jaw_center(data):
             + data.geom("finger_outer_right_collision_00").xpos) / 2
 
 
-def solve_xyz(model, data, target, *, jaws=False, max_steps=100, tolerance=0.0005, damping=0.02):
-    """Position-only DLS in world metres. Never change the live simulation."""
+def solve_xyz(model, data, target, *, jaws=False, top_down=False, max_steps=100, tolerance=0.0005, damping=0.02):
+    """DLS with optional top-down jaw orientation in world metres. Never change the live simulation."""
     import numpy as np
 
     site = model.site("right_ee_control_point").id
@@ -696,24 +696,44 @@ def solve_xyz(model, data, target, *, jaws=False, max_steps=100, tolerance=0.000
     trial.qpos[:] = data.qpos
     trial.qpos[q] = np.clip(trial.qpos[q], low, high)
     full = np.empty((3, model.nv))
+    angular = np.empty_like(full) if top_down else None
+    if top_down:
+        if not jaws:
+            raise ValueError("Top-down probes use the jaw midpoint")
+        # Local -Z down, fingers along world X (yaw +90 degrees).
+        desired = np.array([1., 0., 0., 1.]) / math.sqrt(2)
+        current, rotation = np.empty(4), np.empty(3)
+        weight = .15  # metres per radian
     for step in range(max_steps + 1):
         mujoco.mj_forward(model, trial)
         point = jaw_center(trial) if jaws else trial.site_xpos[site]
         error = target - point
         distance = np.linalg.norm(error)
-        if distance <= tolerance:
+        if top_down:
+            mujoco.mju_mat2Quat(current, trial.site_xmat[site])
+            mujoco.mju_subQuat(rotation, desired, current)
+            # Quaternion difference is local, angular Jacobian is world-aligned.
+            world_rotation = trial.site_xmat[site].reshape(3, 3) @ rotation
+            error = np.concatenate((error, weight * world_rotation))
+        if distance <= tolerance and (not top_down or np.linalg.norm(rotation) < .002):
             command = data.ctrl.copy()
             command[ids] = trial.qpos[q]
+            if top_down:
+                # Static gravity offset for the Pedestal position servos.
+                command[ids] += trial.qfrc_bias[dofs] / model.actuator_gainprm[ids, 0]
+                command[ids] = np.clip(command[ids], low, high)
             return command, step, distance
         if step == max_steps or not np.isfinite(distance):
             break
         if jaws:
             # Finger angles are fixed during IK, so the midpoint is rigid in the hand frame.
-            mujoco.mj_jac(model, trial, full, None, point, model.site_bodyid[site])
+            mujoco.mj_jac(model, trial, full, angular, point, model.site_bodyid[site])
         else:
             mujoco.mj_jacSite(model, trial, full, None, site)
         jac = full[:, dofs]
-        dq = jac.T @ np.linalg.solve(jac @ jac.T + damping**2 * np.eye(3), error)
+        if top_down:
+            jac = np.vstack((jac, weight * angular[:, dofs]))
+        dq = jac.T @ np.linalg.solve(jac @ jac.T + damping**2 * np.eye(len(error)), error)
         dq *= math.radians(2) / max(math.radians(2), np.max(np.abs(dq)))
         trial.qpos[q] = np.clip(trial.qpos[q] + dq, low, high)
     return None, step, distance
@@ -823,7 +843,168 @@ def run_ik(model, data, show, lift_only=False):
                 time.sleep(1/60)
 
 
-def run_reach(model, data, show):
+def pick_points(data):
+    import numpy as np
+
+    cube = data.body("cube").xpos.copy()
+    goal = data.site("goal").xpos.copy()
+    print("Settled cube / goal (world m):", cube, goal)
+    return {
+        "1": ("approach", cube + [0, 0, .10]),
+        "2": ("grasp", cube),
+        "3": ("lift_height", cube + [0, 0, .110]),
+        "4": ("above_goal", np.array([*goal[:2], cube[2] + .110])),
+        "5": ("release", goal + [0, 0, HALF_EDGE + .005]),
+    }
+
+
+def box_clearances(model, data):
+    """Lowest corner above tabletop and signed XY margin of the rotated box."""
+    import numpy as np
+
+    box = data.geom("cube_box")
+    goal = data.site("goal")
+    extent = np.abs(box.xmat.reshape(3, 3)) @ model.geom(box.id).size
+    margin = model.site(goal.id).size[:2] - np.abs(box.xpos[:2] - goal.xpos[:2]) - extent[:2]
+    return box.xpos[2] - extent[2] - goal.xpos[2], margin.min()
+
+
+def verify_rest(model, data, window):
+    """Require continuous support, release, containment and bounded pose drift."""
+    import numpy as np
+
+    cube = data.body("cube")
+    table = model.body("table").id
+    pos, rot = cube.xpos.copy(), cube.xmat.reshape(3, 3).copy()
+    dt = model.opt.timestep
+    start = time.monotonic()
+    margin_min, drift_max, angle_max = math.inf, 0., 0.
+    for i in range(math.ceil(2. / dt) + 1):
+        if i:
+            mujoco.mj_step(model, data)
+            mujoco.mj_forward(model, data)
+        neighbors = set()
+        for contact in data.contact:
+            pair = set(model.geom_bodyid[contact.geom])
+            if cube.id in pair:
+                neighbors.update(pair - {cube.id})
+        _, margin = box_clearances(model, data)
+        drift = np.linalg.norm(cube.xpos - pos)
+        delta = rot.T @ cube.xmat.reshape(3, 3)
+        angle = math.degrees(math.acos(np.clip((delta.trace()-1)/2, -1, 1)))
+        if neighbors != {table} or margin < 0 or drift > .001 or angle > 1.:
+            raise RuntimeError(f"rest at {i*dt:.3f}s: contacts={neighbors}, margin={margin*1000:.3f}mm "
+                               f"drift={drift*1000:.4f}mm rotation={angle:.4f}deg")
+        margin_min = min(margin_min, margin)
+        drift_max = max(drift_max, drift)
+        angle_max = max(angle_max, angle)
+        if window is not None and i % 20 == 0:
+            if not window.is_running():
+                print("rest interrupted, no score")
+                return
+            window.sync()
+            time.sleep(max(0., start + i*dt - time.monotonic()))
+    print(f"PASS scripted baseline: rest={i*dt:.3f}s final={cube.xpos.round(7)}m "
+          f"margin={margin_min*1000:.3f}mm drift={drift_max*1000:.6f}mm "
+          f"rotation={angle_max:.6f}deg", flush=True)
+
+
+def run_pick(model, data, window=None):
+    """One uninterrupted actuator-driven trial, with no object state edits."""
+    import numpy as np
+
+    reset_home(model, data)
+    home = data.ctrl.copy()
+    ids = [model.actuator(f"right_joint{i}_ctrl").id for i in range(1, 8)]
+    finger = model.actuator("right_finger1_ctrl").id
+    left = [i for i in range(model.nu) if i not in ids + [finger]]
+    cube = data.body("cube")
+    table = model.body("table").id
+    fingers = {model.body(f"openarm_right_ee_{side}_finger").id for side in ("inner", "outer")}
+    dt = model.opt.timestep
+    start = time.monotonic()
+    phases = [
+        ("open", None, .65, .5),
+        ("approach", "1", None, 1.5),
+        ("descend", "2", None, 1.0),
+        ("close", None, 0., .5),
+        ("lift", "3", None, 1.2),
+        ("transport", "4", None, 1.6),
+        ("lower", "5", None, 1.2),
+        ("release", None, .65, .5),
+        ("retreat", "4", None, 1.0),
+    ]
+    for phase, key, grip, duration in phases:
+        initial = data.ctrl.copy()
+        target = None
+        if key:
+            target = points[key][1]
+            cmd, iterations, residual = solve_xyz(model, data, target, jaws=True, top_down=True)
+            if cmd is None:
+                raise RuntimeError(f"{phase}: IK failed after {iterations}, error={residual*1000:.2f} mm")
+        else:
+            cmd = initial.copy()
+            cmd[finger] = grip_target(model, grip)
+        timeout = duration + 1.
+        ready_ticks = 0
+        for tick in range(1, round(timeout / dt) + 1):
+            elapsed = tick * dt
+            u = min(1., elapsed / duration)
+            data.ctrl[:] = initial + u*u*(3-2*u)*(cmd-initial)
+            data.ctrl[left] = home[left]
+            mujoco.mj_step(model, data)
+            touching = set()
+            for contact in data.contact:
+                bodies = set(model.geom_bodyid[contact.geom])
+                if table in bodies and cube.id not in bodies:
+                    raise RuntimeError(f"{phase}: robot-table contact at t={data.time:.3f}")
+                if cube.id in bodies:
+                    touching.update(bodies & fingers)
+            if phase in ("lift", "transport", "lower") and touching != fingers:
+                raise RuntimeError(f"{phase}: lost grip at {data.time:.3f}s")
+            if tick % 10:
+                continue
+            mujoco.mj_forward(model, data)
+            center = jaw_center(data)
+            if window is not None:
+                if not window.is_running():
+                    return
+                with window.lock():
+                    window.user_scn.ngeom = 0
+                    if target is not None:
+                        draw_marker(window.user_scn, center, target)
+                sync_controls(window)
+                time.sleep(max(0., start + data.time - time.monotonic()))
+            gap = finger_gap_mm(model, data)
+            if key:
+                err = np.linalg.norm(target - center)*1000
+                ok = err < 3.
+                detail = f"error={err:.2f}mm"
+            else:
+                ok = len(touching) == 2 if phase == "close" else gap > 85 and not touching
+                detail = f"grip={grip}"
+            ready_ticks = ready_ticks + 10 if u == 1 and ok else 0
+            log = (f"t={data.time:.2f} {phase} {detail} gap={gap:.2f}mm "
+                   f"contacts={len(touching)} cube={cube.xpos.round(5)}")
+            if ready_ticks * dt >= (.10 if key else .30):
+                print(log, flush=True)
+                break
+        else:
+            raise RuntimeError(f"Timeout after {timeout:.2f}s: {log}")
+        if phase == "open":
+            origin = cube.xpos.copy()
+            points = pick_points(data)
+        if phase in ("lift", "transport"):
+            rise = cube.xpos[2] - origin[2]
+            bottom, _ = box_clearances(model, data)
+            print(f"Cube rise={rise*1000:.2f}mm bottom above table={bottom*1000:.3f}mm")
+            if bottom < .05 or len(touching) != 2:
+                raise RuntimeError(f"{phase}: cube not held")
+
+    verify_rest(model, data, window)
+
+
+def run_reach(model, data, show, *, waypoints=False):
     """Independent open-jaw reach probes, with no grasp or transport."""
     import numpy as np
 
@@ -832,6 +1013,15 @@ def run_reach(model, data, show):
         "2": ("at_cube", np.array([*CUBE_START[:2], TABLE_Z + .05])),
         "3": ("above_goal", np.array([*GOAL[:2], TABLE_Z + .13])),
     }
+    if waypoints:
+        reset_home(model, data)
+        mujoco.mj_step(model, data, nstep=round(1 / model.opt.timestep))
+        mujoco.mj_forward(model, data)
+        targets = pick_points(data)
+        pads = [i for i in range(model.ngeom)
+                if model.geom(i).name.startswith("finger_")
+                and "_right_collision_" in model.geom(i).name]
+        table = model.geom("table_top").id
     site = data.site("right_ee_control_point")
     bodies = [model.body(i).name for i in range(model.nbody)]
     motors = [model.actuator(f"right_joint{i}_ctrl").id for i in range(1, 8)]
@@ -872,7 +1062,15 @@ def run_reach(model, data, show):
 
         if not advance(1.):
             return
-        command, steps, residual = solve_xyz(model, data, target, jaws=True)
+        if waypoints and key in ("2", "5"):
+            # Approach low probes from above to avoid sweeping through the cube.
+            via = targets["1" if key == "2" else "4"][1]
+            pre, _, _ = solve_xyz(model, data, via, jaws=True, top_down=True)
+            if pre is None:
+                raise RuntimeError("Approach IK failed")
+            if not advance(1.5, pre):
+                return
+        command, steps, residual = solve_xyz(model, data, target, jaws=True, top_down=waypoints)
         print(f"{name} target (m)={target} iterations={steps} IK={1000*residual:.3f} mm")
         if command is None:
             raise RuntimeError(f"Cannot reach {name}, previous controls retained")
@@ -887,6 +1085,10 @@ def run_reach(model, data, show):
         print(f"jaw midpoint={center.round(6)} site={site.xpos.round(6)} m error={error:.3f} mm")
         print(f"approach={axis.round(4)} tilt from down={tilt:.2f} deg "
               f"gap={gap:.2f} mm contacts (last time s)={hits}", flush=True)
+        if waypoints:
+            clearance = min(mujoco.mj_geomDistance(model, data, g, table, 1., None)
+                            for g in pads) * 1000
+            print(f"Final finger-table clearance={clearance:.2f} mm", flush=True)
         # Keep the initial finger-to-finger contact separate from scene contacts.
         return [name, *target, steps, residual*1000, *center, error, *axis, tilt, gap,
                 int(any("table" in pair for pair in hits)),
@@ -894,6 +1096,8 @@ def run_reach(model, data, show):
 
     if not show:
         rows = [probe(key) for key in targets]
+        if waypoints:
+            return
         path = Path(__file__).resolve().parents[2] / "results/day08/reach.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("w", newline="") as stream:
@@ -907,7 +1111,8 @@ def run_reach(model, data, show):
         return
     import mujoco.viewer as viewer
     keys = SimpleQueue()
-    print("1 above cube | 2 at cube | 3 above goal | 0 reset", flush=True)
+    print("1 approach | 2 grasp | 3 lift height | 4 above goal | 5 release | 0 reset"
+          if waypoints else "1 above cube | 2 at cube | 3 above goal | 0 reset", flush=True)
     with viewer.launch_passive(model, data, key_callback=keys.put,
                                show_left_ui=False, show_right_ui=False) as window:
         with window.lock():
@@ -923,7 +1128,7 @@ def run_reach(model, data, show):
                     mujoco.mj_forward(model, data)
                     with window.lock():
                         window.user_scn.ngeom = 0
-                elif ord("1") <= key <= ord("3"):
+                elif chr(key) in targets:
                     probe(chr(key), window)
             else:
                 sync_controls(window)
@@ -933,6 +1138,10 @@ def run_reach(model, data, show):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--pick", action="store_true", help="Watch scripted pick and place")
+    modes.add_argument("--check-pick", action="store_true", help="Run scripted phases headless")
+    modes.add_argument("--waypoints", action="store_true", help="View open top-down poses")
+    modes.add_argument("--check-waypoints", action="store_true", help="Measure open top-down poses")
     modes.add_argument("--reach", action="store_true", help="View three independent tabletop IK probes")
     modes.add_argument("--check-reach", action="store_true", help="Measure tabletop IK reach")
     modes.add_argument("--check-contacts", action="store_true", help="Check cube support and open gap")
@@ -956,7 +1165,26 @@ def main():
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
     tabletop = args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
-    model, data = load_home(tabletop=tabletop)
+    waypoints = args.waypoints or args.check_waypoints
+    pick = args.pick or args.check_pick
+    model, data = load_home(tabletop=tabletop or waypoints or pick)
+    if args.check_pick:
+        run_pick(model, data)
+        return
+    if args.pick:
+        import mujoco.viewer as viewer
+        with viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as window:
+            with window.lock():
+                scene_camera(window.cam)
+                window.cam.distance = .92
+            run_pick(model, data, window)
+            while window.is_running():
+                window.sync()
+                time.sleep(1/60)
+        return
+    if waypoints:
+        run_reach(model, data, args.waypoints, waypoints=True)
+        return
     if args.reach or args.check_reach:
         run_reach(model, data, args.reach)
         return

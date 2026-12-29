@@ -312,6 +312,12 @@ Không ghi nhận robot chạm bàn hay hộp trong ba lượt đã chỉnh. Hai
 
 [CSV kiểm tra tầm với](../../results/day08/reach.csv) lưu từng điểm từ lệnh `.venv/bin/python tools/openarm/view_pedestal.py --check-reach`. Các cột contact bằng 0 khi không ghi nhận tiếp xúc của robot với vật tương ứng trong lượt. Tại điểm sát hộp, trung điểm ngón thấp hơn đích 13,22 mm và lệch theo X khoảng −9,52 mm. Góc nghiêng 60,37° cho thấy cần đánh giá hướng và độ sâu trước khi đóng kẹp. Ba lượt độc lập chưa chứng minh có quỹ đạo liên tục không va chạm.
 
+### Gắp–đặt bằng kịch bản và kiểm tra sau khi nhả
+
+Bổ sung ràng buộc hướng xuống với yaw +90° và bù trọng lực tĩnh cho position actuator. Chín pha nối tiếp dùng nội suy lệnh khớp. Hộp chuyển động tự do nhờ tiếp xúc và ma sát. Cả hai lượt chấm từ reset (headless và Viewer) đạt trên cùng một bố trí. Đáy hộp cách bàn 114,282 mm cuối pha nâng, vượt mốc 50 mm.
+
+Để xét cả hộp khi xoay, lấy trị tuyệt đối từng phần tử ma trận quay nhân với vector nửa kích thước hộp. Kết quả là nửa độ rộng theo từng trục world. Trừ phần này khỏi khoảng cách từ tâm tới biên gần nhất cho khoảng dư nhỏ nhất 28,580 mm. Trong 2 giây sau khi rút tay, kiểm tra mỗi 1 ms rằng hộp chỉ chạm bàn, nằm trọn trong đích và lệch tối đa 1 mm, 1° so với tư thế đầu khoảng đo. Đây là baseline vật lý cho bố trí cố định. Chưa đánh giá khả năng thích ứng với vị trí mới hay hiệu quả mimic.
+
 ## 6. Kết luận
 
 Bảy khớp phải và kẹp phải tương ứng với chỉ số 0–7 trong mẫu Cell. Khi xây dựng bộ ghi cho Pedestal, cần gắn mỗi mẫu với mã lượt, bước vật lý, ảnh MuJoCo, trạng thái quan sát và lệnh thực sự áp dụng sau giới hạn. Ghi riêng thời điểm quan sát, áp lệnh và kết xuất ảnh để kiểm tra đồng bộ. Lưu trạng thái ban đầu cùng cấu hình mô phỏng để sau này có thể phát lại bằng lệnh. Xem [quy ước dữ liệu dự kiến](CONTRACT.md).

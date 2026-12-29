@@ -1,5 +1,25 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
 
+**Day 09 · Hoàn thành 3/3 bước · Baseline gắp–đặt bằng kịch bản**
+
+- Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-pick` hoặc thay bằng `--pick` để mở Viewer. Nhất đã xác nhận chuỗi ở Bước 2. Bước 3 đạt 2/2 lượt chấm từ reset (1 headless, 1 Viewer), cùng bố trí, không có pha thất bại. Không tính vào demo mimic.
+- Đáy hộp cách bàn 114,282 mm cuối lift và 114,373 mm cuối transport. Hai má tiếp xúc suốt lift, transport và lower. Kết thúc retreat lúc 10,62 s. Tâm cuối world (0,3188746 / −0,3190568 / 0,3098922) m. Khoảng dư trong đích 28,580 mm. Trong 2 s tiếp theo hộp chỉ chạm bàn, trôi < 0,000001 mm và xoay tối đa 0,000005° so với đầu cửa sổ (dung sai thử 1 mm, 1°).
+- Bước 2 có 2 lượt phát triển headless và 1 Viewer hoàn tất, chưa chấm đủ tiêu chí. Thử lỗi riêng giữ kẹp mở gây timeout close sau 1,50 s đúng dự kiến. 8/8 unit test hiện có đạt. Còn cảnh báo prefix XML khi biên dịch cảnh. Chưa thử thay đổi bố trí. Day 10 mới ghép camera và luồng ghi.
+
+**Day 09 · Bước 1/3 · Kiểm tra từng tư thế với kẹp mở**
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-waypoints` hoặc thay bằng `--waypoints` để xem phím 1–5, 0 reset. Nhất đã xác nhận cả 5 điểm trong Viewer. Tâm hộp sau reset (0,32 / −0,16 / 0,309892), đích (0,32 / −0,32 / 0,28) m world. Giữ lệnh trái ở home.
+
+| Phím và điểm | Z mục tiêu (m) | Sai số sau vật lý (mm) | Lệch hướng xuống (°) | Hở má–bàn cuối (mm) |
+|---|---:|---:|---:|---:|
+| 1 Trên hộp | 0,409892 | 0,361 | 0,17 | 123,04 |
+| 2 Tâm hộp | 0,309892 | 0,439 | 0,05 | 23,00 |
+| 3 Cao độ nâng | 0,419892 | 0,397 | 0,17 | 133,06 |
+| 4 Trên đích | 0,419892 | 0,327 | 0,09 | 132,76 |
+| 5 Thả | 0,315000 | 0,296 | 0,00 | 28,26 |
+
+IK thêm ràng buộc hướng xuống, yaw +90°, bù trọng lực tĩnh qua actuator. Grip 0,65 cho khe 92,98 mm. Không ghi nhận robot chạm bàn hoặc hộp. Từng điểm reset riêng trước khi chạy chuỗi ở Bước 2.
+
 **Day 08 · Hoàn thành 4/4 bước dựng cảnh và kiểm tra tầm với trong MuJoCo** · [Log ba điểm](../../results/day08/reach.csv) · [Phân tích và lần thử gặp va chạm](REPORT.md#tầm-với-của-trung-điểm-hai-má-kẹp)
 
 Từ thư mục gốc, chạy từng lệnh. Nhất đã xem các điểm trong Viewer. Dùng `--scene` để thả lại hộp (0), mở (O), đóng (C). Trong `--reach`, 0 reset, 1 trên hộp, 2 tại hộp, 3 trên đích. Mỗi điểm bắt đầu từ home.
