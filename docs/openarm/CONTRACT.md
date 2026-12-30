@@ -22,7 +22,13 @@ Hai mẫu giả lập liên tiếp, mỗi dòng là một đối tượng JSON. 
 {"t_capture":12.38,"xyz_camera_m":null,"grip":null,"valid":false,"confidence":0.0,"tracker":"synthetic"}
 ```
 
-Khởi tạo `HandInput` với cấu hình retargeting, độ mở ban đầu, `max_age_s` và `min_confidence`. Gọi `update(command, now_s)` mỗi tick, truyền None khi thiếu frame. Dùng `time.monotonic()` cho cả hai mốc. Lọc mẫu trùng hoặc đến muộn. Khi mất dấu, quá hạn, thiếu dữ liệu, điểm thấp hoặc giá trị sai, giữ mục tiêu và kẹp. Mẫu hợp lệ đầu tiên lúc bắt đầu, nối lại hoặc đổi tracker đặt mốc tay tại vị trí hiện tại và mốc robot tại mục tiêu đang giữ. Từ mẫu tiếp theo mới cập nhật XYZ và grip. Ngưỡng 0,2 s và 0,7 chỉ dùng trong thử nghiệm giả lập.
+Khởi tạo `HandInput` với cấu hình retargeting, độ mở ban đầu, `max_age_s` và `min_confidence`. Gọi `update(command, now_s)` mỗi tick, truyền None khi thiếu frame. Dùng `time.monotonic()` cho cả hai mốc. Lọc mẫu trùng hoặc đến muộn. Khi mất dấu, quá hạn, thiếu dữ liệu, điểm thấp hoặc giá trị sai, giữ mục tiêu và kẹp. Mẫu hợp lệ đầu tiên lúc bắt đầu, nối lại hoặc đổi tracker đặt mốc tay tại vị trí hiện tại và mốc robot tại mục tiêu đang giữ. Từ mẫu tiếp theo mới cập nhật XYZ và grip. Ngưỡng 0,2 s và 0,7 là cấu hình thử nghiệm, chưa được tối ưu.
+
+### Webcam RGB trên mặt phẳng ảo
+
+Nguồn `mediapipe_plane` dùng tâm 5 landmark 0, 5, 9, 13, 17 đã chiếu qua nội tại webcam sau khi khử méo. Giao điểm của tia nhìn với mặt phẳng Z = 0,5 m là tọa độ điều khiển quy ước, không phải độ sâu đo được. One Euro Filter xử lý XYZ, sau đó ánh xạ với scale 0,5. X robot cố định, Y robot ngược X ảnh và Z robot ngược Y ảnh. Chỉ dùng cho điều khiển hai trục trong mô phỏng.
+
+Với nguồn này, `confidence` là cờ chất lượng nhị phân (1 khi đủ điều kiện, 0 khi thiếu), không phải xác suất do MediaPipe trả về. Từ chối mẫu khi mất tay, điểm cần thiết ra ngoài ảnh, bề rộng lòng bàn tay dưới 25 px hoặc chưa xác định trạng thái chụm. Bản thử dùng tuổi tối đa 0,2 s và ngưỡng chất lượng 0,7. Mẫu đầu sau mất dấu đặt lại mốc và giữ kẹp. Dấu thời gian lấy từ đồng hồ monotonic ngay khi đọc frame xong.
 
 ## B · Robotics → A · Bộ ghi
 

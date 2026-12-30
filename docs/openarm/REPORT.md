@@ -521,6 +521,40 @@ Ba chu kỳ độc lập với tập hiệu chỉnh gồm sáu pha dài 3 giây,
 
 **Kiểm tra tiếp theo.** Thử giữ cổ tay đứng yên trong khi chụm và mở ngón, sau đó lặp lại khi di chuyển. Đếm riêng lần đóng nhầm, mở nhầm, mất tín hiệu ngón và dịch chuyển ngoài ý muốn của tâm tay. Khi che tay rồi đưa lại, kiểm tra đích và độ mở ngay trước mất dấu và ở mẫu hợp lệ đầu tiên sau phục hồi. Không suy ra độ chính xác nhận diện ngón từ kết quả đóng mở bằng lệnh giả lập.
 
+### 7.4. Từ webcam tới đích điều khiển hai trục
+
+Nguồn [mediapipe_plane](../../tools/openarm/webcam_input.py) dùng nội tại webcam để chiếu tâm bàn tay lên mặt phẳng Z = 0,5 m quy ước. Sau lọc và ánh xạ với tỷ lệ 0,5, trong một lượt 45,010 s, X đích giữ 0,320 m, Y từ −0,1926 đến −0,1000 m và Z từ 0,3536 đến 0,4500 m. Đây là đích tính toán, chưa phải vị trí đo từ FK.
+
+Trong 1.347 frame, có 999 lần cập nhật đích, 11 lần đặt mốc và 337 lần giữ. Chỉ 110 frame không có landmark. Các điều kiện hợp lệ bổ sung được mô tả trong [giao diện](CONTRACT.md). Có 233/999 cập nhật bị cắt biên, nên cần theo dõi ảnh hưởng của giới hạn khi ghép IK. Không dùng dữ liệu này để suy ra độ sâu tay thật.
+
+### 7.5. Điều khiển tay phải bằng webcam trong MuJoCo
+
+Trong 60 s, bộ điều khiển lấy mẫu mới nhất từ webcam ở 24,98 Hz. MuJoCo chạy 1.000 bước mỗi giây với bước thời gian 1 ms. Trong 1.499 mẫu, 28 mẫu đặt mốc, 654 mẫu giữ đích và 817 mẫu áp lệnh qua IK và position actuator. Trong số lệnh đã áp, 97 lệnh chạm giới hạn vùng điều khiển. Không ghi nhận lỗi hội tụ IK trong lượt này. Thử nghiệm riêng dùng lỗi IK giả lập để kiểm tra giữ lệnh.
+
+| Đại lượng | Trung vị | Phân vị 95% |
+|---|---:|---:|
+| Từ lúc bộ điều khiển lấy mẫu đến ghi ctrl | 4,70 ms | 7,07 ms |
+| Từ lúc đọc frame đến ghi ctrl | 41,65 ms | 57,88 ms |
+| Khoảng cách giữa đích và tâm kẹp FK | 0,82 mm | 6,58 mm |
+
+Hai phép đo thời gian dùng cùng đồng hồ monotonic trên laptop, chưa bao gồm thời gian từ lúc cảm biến phơi sáng đến lúc đọc frame hoặc thời gian cơ cấu đáp ứng. Sai số FK lấy theo nhịp hiển thị, gồm cả lúc giữ đích. X đích cố định 320 mm nhưng X đo được từ 304,87 đến 327,91 mm. Ràng buộc đích chỉ tác động lên lệnh, còn vị trí thực phụ thuộc chuyển động các khớp trong mô phỏng. Sai số này không đánh giá độ chính xác định vị tay bằng webcam.
+
+Có 612 lệnh đóng và 205 lệnh mở. Khe kẹp đo được từ xấp xỉ 0 đến 138,63 mm. Các số đếm bao gồm lệnh lặp lại cùng trạng thái. Lượt này kiểm tra phản hồi hai trục và kẹp, chưa đánh giá gắp vật hay ghi RobotSample từ webcam.
+
+### 7.6. Đồng bộ trạng thái, lệnh và ảnh khi điều khiển bằng webcam
+
+Trong 42,540 s, hệ thống nhận 1.066 mẫu gồm 886 lần giữ đích, 19 lần đặt mốc và 161 lần áp lệnh. Khi vừa ghi vừa hiển thị, tốc độ vật lý đạt 999,8 Hz và hệ số thời gian thực xấp xỉ 1. Bộ ghi lấy 60 lần áp lệnh cách nhau ít nhất 100 bước vật lý, gồm 41 lệnh mở và 19 lệnh đóng. Webcam chỉ cung cấp tín hiệu điều khiển.
+
+Bộ ghi đọc qpos và qvel trước khi ghi action vào ctrl. MuJoCo render RGB trước khi tiến thêm bước vật lý. Cả 60 mẫu có thứ tự kênh J1–J7 rồi kẹp, sim_step và từng timestamp tăng nghiêm ngặt, t_obs ≤ t_action ≤ t_rgb. Phân vị 95% từ quan sát đến hoàn tất RGB là 28,69 ms.
+
+| Ảnh MuJoCo | sim_step | J1 đo / lệnh (rad) | Kẹp đo / lệnh (rad) |
+|---|---:|---:|---:|
+| RGB[0] | 14237 | 0,88475 / 0,91852 | −0,50722 / 0 |
+| RGB[30] | 24666 | 0,96933 / 1,00863 | 0 / 0 |
+| RGB[59] | 45510 | 0,86203 / 0,88492 | −0,13498 / 0 |
+
+Ở ảnh cuối, lệnh đóng đã được gửi trong khi kẹp vẫn còn mở một phần. Ảnh mô tả trạng thái lúc ra lệnh. Khoảng cách thời gian mô phỏng giữa các mẫu có trung vị 133 ms và lớn nhất 15,195 s giữa mẫu 33 và 34. Bộ ghi bỏ qua các lần giữ đích và đặt mốc. Bản ghi đủ để kiểm tra đồng bộ trong từng mẫu nhưng thiếu các lệnh trung gian để tái hiện đầy đủ quỹ đạo. Đây là lượt kiểm thử, không tính vào số demo thành công.
+
 ## 8. Kết luận và giới hạn
 
 Trong phạm vi mười ngày đầu, dự án đã kiểm chứng điều khiển tay phải Pedestal, gắp–đặt bằng tiếp xúc và đồng bộ ảnh với trạng thái, lệnh. Hai lượt thành công ở một bố trí chứng minh kịch bản có thể hoàn tất nhiệm vụ trong cảnh đó. Chưa có cơ sở để ước lượng tỷ lệ thành công khi thay đổi vị trí vật hoặc chuyển quyền điều khiển cho người.

@@ -1,6 +1,18 @@
-# Tiến độ cá nhân · Nguyễn Văn Nhất · 29/12/2026
+# Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
-## Day 10 · Hoàn thành 3/3 bước ghép hệ thống với tín hiệu giả lập
+## Day 10 · Webcam 3/3 bước, giả lập 3/3 bước
+
+### Webcam · Bước 1 · HandCommand hai trục và kẹp
+
+Từ gốc repo chạy `.venv/bin/python tools/openarm/vision.py --source webcam --commands --seconds 45`. Dùng webcam0.npz Day 06 và pinch.json Day 09. Đã chạy 45,010 s, 1.347 frame, 29,90 FPS, 999 cập nhật, 11 đặt mốc, 337 giữ đích, 233 cập nhật bị giới hạn. Grip có cả 0 và 1. X robot cố định 0,320 m. Bước này chỉ tính đích. 23/23 unit test và 9/9 mẫu giả lập đạt.
+
+### Webcam · Bước 2 · Điều khiển MuJoCo
+
+Chạy `.venv/bin/python tools/openarm/view_pedestal.py --webcam` từ gốc repo. Trong 60 s xử lý 1.499 mẫu mediapipe_plane ở 24,98 Hz, vật lý 1.000 Hz, RTF 1,000. Có 817 lần áp lệnh (97 cắt biên), 654 HOLD và 28 ANCHOR. Xem sai số và độ trễ ở mục 7.5 của REPORT. 24/24 test đạt, gồm IK lỗi giả lập. Baseline --check-pick và --check-mimic đạt. Lượt webcam bị treo khi thoát sau khi in số liệu. Đã thêm chờ luồng render, thử đóng viewer Pedestal thành công không bật webcam. Bước 3 đã xác nhận cả hai cửa sổ tự đóng. Không lưu ảnh webcam.
+
+### Webcam · Bước 3 · Ghi và đọc lại RobotSample
+
+Chạy từ gốc repo `.venv/bin/python tools/openarm/view_pedestal.py --record-webcam` rồi `.venv/bin/python tools/openarm/view_pedestal.py --inspect-webcam`. Lượt mediapipe_plane 42,540 s đạt 25,06 Hz đầu vào, vật lý 999,8 Hz, RTF 1,000. Đọc lại 60/60 mẫu đạt kiểm tra timestamp, thứ tự J1–J7 và kẹp, RGB MuJoCo 320×180. File cục bộ `results/day10/webcam.npy` và `webcam-preview.png` được thay khi chạy lại. Đã xem ảnh 0, 30, 59. Khoảng cách mẫu lớn nhất 15,195 s, xem REPORT mục 7.6. Chưa thu demo chính thức. Tuần 3 cần xử lý khoảng mất dấu trước khi dùng cho replay.
 
 **Đối chiếu phạm vi mười ngày đầu.** [Báo cáo, mục 6–8](REPORT.md#6-thực-nghiệm-tích-hợp-và-phân-tích-sai-số) tách kết quả mô phỏng khỏi nhánh Vision chưa hoàn tất. Chạy lại phép tính ở phụ lục A trên bản ghi cũ cho trung vị từ quan sát đến hoàn tất RGB 44,28 ms, 105/105 mẫu vượt 33,33 ms. Nguồn chính hiện là webcam RGB. D415 là hướng mở rộng. Xem kết quả nhận diện ở Day 04.
 

@@ -7,7 +7,7 @@ import subprocess
 import time
 
 # Keep the Vision wheels isolated from the simulation environment.
-if __name__ == "__main__" and ("--hands" in sys.argv or "--compare" in sys.argv or "--pinch" in sys.argv):
+if __name__ == "__main__" and ("--hands" in sys.argv or "--compare" in sys.argv or "--pinch" in sys.argv or "--commands" in sys.argv):
     sys.path.insert(0, str(Path(sys.prefix) / "vision"))
 
 import cv2
@@ -466,6 +466,44 @@ class TrackingTrial:
             print(f"X_MAE={np.mean(abs(valid[:,1]-valid[:,3])):.2f}px")
 
 
+def open_preview(source, w, h):
+    return subprocess.Popen(["ffplay", "-loglevel", "error", "-autoexit",
+        "-window_title", f"OpenArm | {source} | Q to quit", "-f", "rawvideo",
+        "-pixel_format", "bgr24", "-video_size", f"{w}x{h}", "-framerate", "60",
+        "-i", "pipe:0"], stdin=subprocess.PIPE)
+
+
+def webcam_worker(latest, stop, errors, status):
+    """Single producer, newest frame only. No webcam images leave this thread."""
+    if __package__:
+        from .webcam_input import WebcamInput
+    else:
+        from webcam_input import WebcamInput
+
+    root = Path(__file__).resolve().parents[2] / "results"
+    player = None
+    try:
+        source = WebcamInput(root/"day06/webcam0.npz", root/"day09/pinch.json")
+        with hand_tracker() as detect, camera("webcam") as read:
+            player = open_preview("webcam mimic",640,480)
+            while not stop.is_set() and player.poll() is None:
+                image, _, stamp = read()
+                points = detect(image, stamp)
+                latest.append(source.command(points, stamp, image.shape[1::-1]))
+                draw_hand(image, points)
+                cv2.putText(image,status[0],(12,67),cv2.FONT_HERSHEY_SIMPLEX,.65,(0,220,255),2)
+                player.stdin.write(image.tobytes())
+    except BrokenPipeError:
+        pass
+    except Exception as exc:
+        errors.append(exc)
+    finally:
+        stop.set()
+        if player is not None:
+            player.terminate()
+            player.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", choices=["webcam", "d415"], required=True)
@@ -473,6 +511,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=20.)
     modes = parser.add_mutually_exclusive_group()
     parser.add_argument("--short-sweep", action="store_true", help="Reduce filter test motion to 9% per side")
+    modes.add_argument("--commands", action="store_true", help="Preview webcam HandCommand and planar targets")
     modes.add_argument("--pinch", action="store_true", help="Calibrate and test pinch gestures")
     modes.add_argument("--compare", choices=("hand","tag"), help="Two guided 2D tracking trials")
     modes.add_argument("--filter-test", action="store_true", help="Compare raw and filtered ID 0")
@@ -485,6 +524,14 @@ def main():
     parser.add_argument("--edge-mm", type=float, help="Measured outer black edge in mm")
     modes.add_argument("--hands", action="store_true", help="Draw 21 landmarks and palm center")
     args = parser.parse_args()
+    preview_commands = None
+    if args.commands:
+        if __package__:
+            from .webcam_input import CommandPreview
+        else:
+            from webcam_input import CommandPreview
+        preview_commands = CommandPreview(args.index)
+        args.hands = True
     pinch = None
     if args.pinch:
         if args.seconds < 30:
@@ -575,6 +622,8 @@ def main():
                     points = detect(image, stamp)
                     output, count = image, None
                     draw_hand(output, points)
+                    if preview_commands:
+                        preview_commands.update(output, points, stamp)
                     if pinch:
                         pinch.update(output, points, stamp)
                 else:
@@ -582,10 +631,7 @@ def main():
                 if player is None:
                     h, w = output.shape[:2]
                     print(f"{args.source} color={image.shape[1]}x{h} depth={depth is not None} | Q to quit", flush=True)
-                    player = subprocess.Popen(["ffplay", "-loglevel", "error", "-autoexit",
-                        "-window_title", f"OpenArm | {args.source} | Q to quit", "-f", "rawvideo",
-                        "-pixel_format", "bgr24", "-video_size", f"{w}x{h}", "-framerate", "60",
-                        "-i", "pipe:0"], stdin=subprocess.PIPE)
+                    player = open_preview(args.source,w,h)
                 if player.poll() is not None:
                     break
                 player.stdin.write(output.tobytes())
@@ -629,6 +675,8 @@ def main():
         parser.exit(1, "Insufficient frames for FPS")
     elapsed = stamps[-1]-stamps[0]
     print(f"source={args.source} frames={len(stamps)} duration={elapsed:.3f}s received={(len(stamps)-1)/elapsed:.2f} FPS")
+    if preview_commands:
+        preview_commands.report()
     if pinch:
         try:
             pinch.report()

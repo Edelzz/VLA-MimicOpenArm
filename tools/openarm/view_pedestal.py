@@ -1215,9 +1215,13 @@ RIGHT_JOINTS = [f"openarm_right_joint{i}" for i in range(1, 8)] + ["openarm_righ
 RIGHT_MOTORS = [f"right_joint{i}_ctrl" for i in range(1, 8)] + ["right_finger1_ctrl"]
 
 
+WEBCAM_PATH = SAMPLE_PATH.with_name("webcam.npy")
+
+
 class SampleWriter:
     """Local smoke-test file. Each row is one RobotSample plus channel metadata."""
-    def __init__(self, model, renderer, rows):
+    def __init__(self, model, renderer, rows, episode_id="synthetic-0"):
+        self.episode_id = episode_id
         import numpy as np
 
         joints = [model.joint(name) for name in RIGHT_JOINTS]
@@ -1246,7 +1250,7 @@ class SampleWriter:
         self.renderer.update_scene(data, camera=self.camera)
         self.renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = False
         rgb = self.renderer.render()
-        sample = RobotSample("synthetic-0", step, t_obs, t_action, time.monotonic(),
+        sample = RobotSample(self.episode_id, step, t_obs, t_action, time.monotonic(),
                              qpos, qvel, action, rgb)
         if round(data.time / model.opt.timestep) != step:
             raise RuntimeError("Physics advanced between observation and RGB")
@@ -1258,10 +1262,13 @@ class SampleWriter:
         self.count += 1
 
 
-def inspect_samples():
+def inspect_samples(path=SAMPLE_PATH):
     import numpy as np
 
-    rows = np.load(SAMPLE_PATH, mmap_mode="r", allow_pickle=False)
+    rows = np.load(path, mmap_mode="r", allow_pickle=False)
+    live = path == WEBCAM_PATH
+    if len(rows) < 3 or not np.all(rows["episode_id"] == ("mediapipe_plane-0" if live else "synthetic-0")):
+        raise ValueError("Insufficient samples or unexpected source")
     for field in ("sim_step", "t_obs", "t_action", "t_rgb"):
         if not np.all(np.diff(rows[field]) > 0):
             raise ValueError(f"Non-increasing {field}")
@@ -1270,7 +1277,13 @@ def inspect_samples():
     if not (np.all(rows["joint_names"] == RIGHT_JOINTS) and
             np.all(rows["actuator_names"] == RIGHT_MOTORS)):
         raise ValueError("Channel order mismatch")
-    np.testing.assert_allclose(np.diff(rows["sim_step"])*rows["dt_s"][0], .1)
+    intervals = np.diff(rows["sim_step"]) * rows["dt_s"][0]
+    if live:
+        if np.any(intervals < .1):
+            raise ValueError("Webcam samples too close")
+        print("sim intervals (s) min/median/max", np.percentile(intervals, [0,50,100]))
+    else:
+        np.testing.assert_allclose(intervals, .1)
     for i, row in enumerate(rows):
         sample = RobotSample(str(row["episode_id"]), int(row["sim_step"]), row["t_obs"],
                              row["t_action"], row["t_rgb"], row["qpos"], row["qvel"],
@@ -1290,12 +1303,12 @@ def inspect_samples():
         preview.paste(Image.fromarray(rows["rgb"][i]), (x, 0))
         draw.text((x+8, 184), f"RGB[{i}]   sim_step {rows['sim_step'][i]}")
         draw.text((x+8, 201), f"Grip (rad)   qpos {rows['qpos'][i,-1]:.5f}   action {rows['action'][i,-1]:.5f}")
-    preview.save(SAMPLE_PATH.with_name("preview.png"))
+    preview.save(path.with_name("webcam-preview.png" if live else "preview.png"))
     print(f"PASS {len(rows)} samples {rows['rgb'].shape} "
           f"RGB delay p95={np.percentile(rows['t_rgb']-rows['t_obs'],95)*1000:.2f}ms")
 
 
-def record_samples(model, data):
+def record_samples(model, data, window=None):
     import numpy as np
 
     SAMPLE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1305,24 +1318,27 @@ def record_samples(model, data):
              *[(key, "f8", 8) for key in ("qpos", "qvel", "action")],
              ("rgb", "u1", (180, 320, 3))]
     count = sum(i % 3 == 0 for i, _ in enumerate(synthetic_motion()))
-    temp = SAMPLE_PATH.with_suffix(".partial.npy")
+    path = SAMPLE_PATH
+    if window is not None:
+        path, count = WEBCAM_PATH, 60
+    temp = path.with_suffix(".partial.npy")
     rows = np.lib.format.open_memmap(temp, mode="w+", dtype=dtype, shape=(count,))
     with mujoco.Renderer(model, height=180, width=320) as renderer:
-        writer = SampleWriter(model, renderer, rows)
+        writer = SampleWriter(model, renderer, rows, "mediapipe_plane-0" if window is not None else "synthetic-0")
         renderer.update_scene(data, camera=writer.camera)
         renderer.render()  # warm up before measuring
-        run_mimic(model, data, writer=writer)
+        if window is None:
+            run_mimic(model, data, writer=writer)
+        else:
+            run_webcam(model, data, window, writer)
         if writer.count != count:
             raise RuntimeError("Incomplete sample stream")
     rows.flush()
-    temp.replace(SAMPLE_PATH)
-    inspect_samples()
+    temp.replace(path)
+    inspect_samples(path)
 
 
-def run_mimic(model, data, window=None, writer=None):
-    """Synthetic receiver test. Physics uses fixed dt, rendering skips late frames."""
-    import numpy as np
-
+def prepare_mimic(model, data):
     reset_home(model, data)
     dt = model.opt.timestep
     home = data.ctrl.copy()
@@ -1341,6 +1357,128 @@ def run_mimic(model, data, window=None, writer=None):
         data.ctrl[:] = initial + u*u*(3-2*u)*(approach-initial)
         mujoco.mj_step(model, data)
     mujoco.mj_forward(model, data)
+    return ref, home, finger, left
+
+
+def apply_webcam(model, data, stream, cmd, arrival):
+    """Commit position and grip together only after a fresh, converged solve."""
+    previous = stream.target
+    target = stream.update(cmd, arrival)
+    if target is previous:
+        return ("HOLD" if stream.holding else "ANCHOR"), None
+    control, _, _ = solve_xyz(model, data, target.xyz_robot_m, jaws=True, top_down=True)
+    if control is None or time.monotonic() - cmd.t_capture > stream.max_age_s:
+        stream.target = previous
+        stream.holding = True
+        return ("IK_FAIL" if control is None else "STALE"), None
+    control[model.actuator("right_finger1_ctrl").id] = grip_target(model, target.grip)
+    data.ctrl[:] = control
+    return ("LIMIT" if target.limited_axes else "TRACK"), time.monotonic()
+
+
+def run_webcam(model, data, window, writer=None):
+    import threading
+    from collections import Counter, deque
+    import numpy as np
+
+    sys.path.insert(0, str(Path(sys.prefix) / "vision"))
+    if __package__:
+        from .webcam_input import planar_stream
+        from .vision import webcam_worker
+    else:
+        from webcam_input import planar_stream
+        from vision import webcam_worker
+
+    ref, home, _, left = prepare_mimic(model, data)
+    stream = planar_stream(ref)
+    latest = deque(maxlen=1)
+    stop = threading.Event()
+    errors = []
+    status = ["WAIT"]
+    worker = threading.Thread(target=webcam_worker, args=(latest, stop, errors, status), daemon=True)
+    stats = Counter()
+    timings, measured = [], []
+    start = None
+    tick = 0
+    dt = model.opt.timestep
+    next_sample = 0
+    worker.start()
+    try:
+        while window.is_running() and not stop.is_set():
+            now = time.monotonic()
+            if start is None:
+                if not latest:
+                    window.sync()
+                    time.sleep(.02)
+                    continue
+                start = next_render = now
+            if now-start >= 60:
+                break
+            if latest:
+                cmd = latest.pop()
+                arrival = time.monotonic()
+                record = writer is not None and tick >= next_sample
+                if record:
+                    mujoco.mj_forward(model, data)
+                    writer.observe(data, round(data.time / dt))
+                state, applied = apply_webcam(model, data, stream, cmd, arrival)
+                stats[state] += 1
+                if applied is not None:
+                    if record:
+                        writer.capture(model, data, applied)
+                        next_sample = tick + math.ceil(.1 / dt)
+                    timings.append((applied-arrival, applied-cmd.t_capture))
+                    stats[f"grip{int(stream.target.grip)}"] += 1
+            else:
+                stream.update(None, now)
+                if stream.holding:
+                    state = "HOLD"
+            goal = stream.target.xyz_robot_m
+            status[0] = f"{state}  grip={stream.target.grip:g}  Y={goal[1]:.3f} Z={goal[2]:.3f}"
+            data.ctrl[left] = home[left]
+            due = min(20, int((time.monotonic()-start)/dt)-tick)
+            if due > 0:
+                mujoco.mj_step(model, data, nstep=due)
+                tick += due
+            if now >= next_render:
+                mujoco.mj_forward(model, data)
+                actual = jaw_center(data)
+                measured.append([*actual, finger_gap_mm(model, data), np.linalg.norm(goal-actual)*1000])
+                with window.lock():
+                    window.user_scn.ngeom = 0
+                    draw_marker(window.user_scn, actual, goal)
+                # Only send state to Viewer. Ignore GUI changes to commanded actuators.
+                keep = data.ctrl.copy()
+                window.sync()
+                data.ctrl[:] = keep
+                next_render = now + .04
+            if writer is not None and writer.count == len(writer.rows):
+                break
+            if due <= 0:
+                time.sleep(.0005)
+    finally:
+        end = time.monotonic()
+        stop.set()
+        worker.join(timeout=4)
+    if errors:
+        raise RuntimeError("Webcam failed") from errors[0]
+    if not timings or not measured:
+        raise RuntimeError("No valid commands applied")
+    elapsed = end-start
+    received = sum(stats[k] for k in ("TRACK","LIMIT","HOLD","ANCHOR","STALE","IK_FAIL"))
+    print("mediapipe_plane", dict(stats))
+    print(f"wall={elapsed:.3f}s rx={received/elapsed:.2f}Hz physics={tick/elapsed:.1f}Hz RTF={tick*dt/elapsed:.3f}")
+    print("ms [receiver, frame read] -> ctrl median/p95", np.percentile(timings,[50,95],axis=0)*1000)
+    print("FK xyz(m), gap(mm) min/max", np.min(measured,0)[:4], np.max(measured,0)[:4])
+    print("Sampled FK error mm median/p95", np.percentile(np.array(measured)[:,4],[50,95]))
+
+
+def run_mimic(model, data, window=None, writer=None):
+    """Synthetic receiver test. Physics uses fixed dt, rendering skips late frames."""
+    import numpy as np
+
+    dt = model.opt.timestep
+    ref, home, finger, left = prepare_mimic(model, data)
     stream = HandInput(initial_grip=.65, max_age_s=.2, min_confidence=.7,
                        scale=.5, **hand_config(ref))
     latencies = []
@@ -1427,8 +1565,11 @@ def run_mimic(model, data, window=None, writer=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--record-webcam", action="store_true", help="Record 60 applied commands with MuJoCo RGB")
+    modes.add_argument("--inspect-webcam", action="store_true", help="Check webcam-driven RobotSample rows")
     modes.add_argument("--record-mimic", action="store_true", help="Record synthetic samples at 10 Hz")
     modes.add_argument("--inspect-mimic", action="store_true", help="Read local RobotSample rows")
+    modes.add_argument("--webcam", action="store_true", help="Live two-axis webcam control, 60 seconds")
     modes.add_argument("--mimic", action="store_true", help="View synthetic HandCommand tracking")
     modes.add_argument("--check-mimic", action="store_true", help="Check synthetic hand tracking")
     modes.add_argument("--pick", action="store_true", help="Watch scripted pick and place")
@@ -1461,10 +1602,11 @@ def main():
     tabletop = args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
     waypoints = args.waypoints or args.check_waypoints
     pick = args.pick or args.check_pick
-    if args.inspect_mimic:
-        inspect_samples()
+    if args.inspect_mimic or args.inspect_webcam:
+        inspect_samples(WEBCAM_PATH if args.inspect_webcam else SAMPLE_PATH)
         return
-    mimic = args.mimic or args.check_mimic or args.record_mimic
+    args.webcam = args.webcam or args.record_webcam
+    mimic = args.webcam or args.mimic or args.check_mimic or args.record_mimic
     model, data = load_home(tabletop=tabletop or waypoints or pick or args.check_stream or mimic)
     if args.record_mimic:
         record_samples(model, data)
@@ -1476,12 +1618,28 @@ def main():
     if args.check_pick or args.check_mimic:
         run_trial(model, data)
         return
-    if args.pick or args.mimic:
+    if args.pick or args.mimic or args.webcam:
         import mujoco.viewer as viewer
+        import threading
+        before = set(threading.enumerate())
         with viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as window:
             with window.lock():
                 scene_camera(window.cam)
                 window.cam.distance = .92
+            if args.webcam:
+                # close() only requests shutdown. Let the render thread release
+                # GLFW before interpreter teardown, even on camera failure.
+                render_threads = set(threading.enumerate()) - before
+                try:
+                    if args.record_webcam:
+                        record_samples(model, data, window)
+                    else:
+                        run_webcam(model, data, window)
+                finally:
+                    window.close()
+                    for thread in render_threads:
+                        thread.join(timeout=3)
+                return
             run_trial(model, data, window)
             while window.is_running():
                 window.sync()
