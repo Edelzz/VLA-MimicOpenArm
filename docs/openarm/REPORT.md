@@ -654,6 +654,20 @@ Bộ ghi đọc qpos và qvel trước khi ghi action vào ctrl. MuJoCo render R
 
 Ở ảnh cuối, lệnh đóng đã được gửi trong khi kẹp vẫn còn mở một phần. Ảnh mô tả trạng thái lúc ra lệnh. Khoảng cách thời gian mô phỏng giữa các mẫu có trung vị 133 ms và lớn nhất 15,195 s giữa mẫu 33 và 34. Bộ ghi bỏ qua các lần giữ đích và đặt mốc. Bản ghi đủ để kiểm tra đồng bộ trong từng mẫu nhưng thiếu các lệnh trung gian để tái hiện đầy đủ quỹ đạo. Đây là lượt kiểm thử, không tính vào số demo thành công.
 
+### Kiểm tra điều khiển trước khi thu thử
+
+Trong 60,002 s với webcam Sonix, 725 mẫu không cắt biên khớp ánh xạ ΔY = −0,5 ΔX tay và ΔZ = −0,5 ΔY tay trên mặt phẳng ảo. X đích giữ 0,320 m. Có 137 lần giới hạn đích và 37 lần đặt mốc. Cả 612 mẫu không hợp lệ đều giữ đích và lệnh. Vì thao tác thử có chủ đích đưa tay ra khỏi ảnh, tỷ lệ 612/1.511 không đo riêng lỗi tracker. Trung vị từ đọc ảnh đến ghi lệnh là 37,57 ms và p95 là 56,03 ms. Khe mở tối đa đo được 138,58 mm.
+
+Tâm hộp và đích cách nhau 160 mm theo Y. Với tiêu cự ngang 652,95 px, mặt phẳng giả định Z = 0,5 m và tỷ lệ 0,5, dịch đích 160 mm cần khoảng 418 px theo chiều ngang ảnh đã khử méo nếu dùng một mốc. Hạ 100 mm cần khoảng 260 px theo chiều dọc. Cần để đủ khoảng trống từ mốc tay đến biên ảnh khi thử gắp. Các số liệu trên chưa chứng minh gắp thành công.
+
+### Ghi liên tục từ reset với webcam RGB
+
+Lượt thử `webcam-1798615911729720201` dùng 3 giây mô phỏng đầu để mở kẹp và tự động đưa tay phải đến phía trên hộp. Từ bước 3000, webcam điều khiển trên mặt phẳng YZ. Bộ ghi giữ cả lệnh ở các bước giữa hai mẫu tay, kể cả lúc mất dấu. Trong 1.021 mẫu có 407 HOLD, 10 ANCHOR, 521 TRACK và 83 LIMIT. Tốc độ nhận 22,76 Hz, vật lý thực hiện 718 bước mỗi giây thực khi vừa ghi vừa hiển thị. Mỗi bước vẫn tương ứng 1 ms mô phỏng. Độ trễ trung vị từ đọc ảnh tới áp lệnh là 51,29 ms.
+
+Ảnh ở 3,0 / 30,0 / 32,9 / 35,214 s cho thấy hộp trên bàn, trong kẹp, trước khi nhả và sau khi kẹp mở. Bộ chấm ghi đáy hộp vượt 50 mm lúc 29,726 s, tối đa 58,996 mm. Hai má hết tiếp xúc lúc 33,013 s. Sau 11 lần đặt lại bộ đếm, hộp ổn định từ 33,214 đến 35,214 s với dung sai 1 mm và 1°. Tâm cuối (0,313771 / −0,297242 / 0,309892) m. Mép gần nhất còn cách biên trong 5,607 mm. Đây là lượt thử có hỗ trợ tiếp cận, chưa tính vào demo chính thức.
+
+Validator 0.4.0 chấp nhận episode 0 của lượt webcam trên. Replay 35.214 action từ reset tái hiện thành công cùng thời điểm nâng, nhả và ổn định. Sai lệch tâm hộp cuối và độ nâng đều 0 mm. Sai số RMS tại site điều khiển là 0,00001244 mm. LeRobot giữ một mẫu mỗi 100 bước, đủ 353 cặp ảnh và lệnh ở 10 Hz. Ảnh cuối bước 35.214 chỉ có trạng thái nên giữ ở bản gốc. Toàn bộ 353 frame đọc lại khớp. Ở bước 32.100, float32 lưu 32,1 s thành 32,099998474 s. Kiểm tra theo độ chính xác lưu trữ và đối chiếu riêng bước nguyên giúp phân biệt làm tròn với lệch frame.
+
 ## 8. Kết luận và giới hạn
 
 Trong phạm vi mười ngày đầu, dự án đã kiểm chứng điều khiển tay phải Pedestal, gắp–đặt bằng tiếp xúc và đồng bộ ảnh với trạng thái, lệnh. Hai lượt thành công ở một bố trí chứng minh kịch bản có thể hoàn tất nhiệm vụ trong cảnh đó. Chưa có cơ sở để ước lượng tỷ lệ thành công khi thay đổi vị trí vật hoặc chuyển quyền điều khiển cho người.

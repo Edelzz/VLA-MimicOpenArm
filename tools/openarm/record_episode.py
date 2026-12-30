@@ -1,4 +1,4 @@
-"""Record a scripted MuJoCo trial, with no camera or hardware input."""
+"""Record a scripted or webcam-controlled MuJoCo trial."""
 import argparse
 import json
 import time
@@ -105,6 +105,7 @@ class Episode:
         self.scenario = scenario
         self.model = model
         self.window = window
+        self.marker = None
         self.render_data = mujoco.MjData(model)
         self.folder = folder
         self.base = folder / "dataset/episodes/0"
@@ -141,6 +142,11 @@ class Episode:
             controller=dict(mode="position", top_down=True, gravity_offset=True,
                             gains=m.actuator_gainprm[self.writer.ids,0].tolist(),
                             limits=m.actuator_ctrlrange[self.writer.ids].tolist()))
+        if self.scenario == "webcam":
+            self.info.update(method="mediapipe_plane", pilot=True, assisted_phases=["open", "approach"],
+                             hand_columns=["sim_step","t_capture_monotonic_s","status","valid","target_grip",
+                                           "target_x_m","target_y_m","target_z_m"], hand_events=[],
+                             finger_contact_steps=[0, 0, 0])
         for name in ("cube_box", "table_top"):
             geom = m.geom(name)
             self.info[name] = dict(half_size=geom.size.tolist(), friction=geom.friction.tolist())
@@ -171,6 +177,10 @@ class Episode:
         Image.fromarray(rgb).save(self.images / f"{self.ns(stamp)}.jpeg", quality=95)
         self.frames.append((step, stamp))
         if self.window is not None and self.window.is_running():
+            if self.marker is not None:
+                with self.window.lock():
+                    self.window.user_scn.ngeom = 0
+                    sim.draw_marker(self.window.user_scn, sim.jaw_center(d), self.marker)
             self.window.sync()
             time.sleep(max(0., self.start + data.time - time.monotonic()))
 
@@ -200,6 +210,15 @@ class Episode:
         d.time = data.time
         mujoco.mj_fwdPosition(self.model, d)
         self.score.observe(self.model, d, round(data.time/self.dt))
+
+    def advance(self, data, control, phase):
+        self.apply(data, control, phase)
+        mujoco.mj_step(self.model, data)
+        if len(self.actions) % 10 == 0:
+            mujoco.mj_forward(self.model, data)
+        self.after_step(data)
+        _, fingers = sim.cube_contacts(self.model, self.score_data)
+        self.info["finger_contact_steps"][len(fingers)] += 1
 
     def wait_for_rest(self, data):
         # Preserve the Day 09 observation window after retreat, with extra
@@ -256,7 +275,7 @@ class Episode:
         write("action", act, qpos=[x[1] for x in self.actions])
         hz = 1/self.dt
         meta = dict(version="0.4.0", location="MuJoCo", operator="Nguyễn Văn Nhất",
-                    operation_type="scripted", tasks=[dict(prompt=PROMPT)],
+                    operation_type="teleop" if self.scenario == "webcam" else "scripted", tasks=[dict(prompt=PROMPT)],
                     episodes=[dict(id="0", task_index=0, success=success)],
                     equipment=dict(id="OpenArmPedestal", version="2.0",
                                    embodiments=dict(arms=dict(id="OpenArm", version="2.0")),
@@ -425,6 +444,7 @@ def validate_episode(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--webcam", action="store_true", help="Day 15 pilot with live viewer")
     mode.add_argument("--viewer", action="store_true")
     mode.add_argument("--validate", type=Path, metavar="TRIAL", help="Validate dataset and reset without replay")
     mode.add_argument("--inspect", type=Path, metavar="TRIAL", help="Check an existing trial folder")
@@ -438,9 +458,14 @@ def main():
         return
     model, data = sim.load_home(tabletop=True)
     folder = ROOT / f"scripted-{args.scenario}-{time.time_ns()}"
+    if args.webcam:
+        if args.scenario != "baseline":
+            parser.error("Scripted failure scenarios cannot use --webcam")
+        folder = ROOT.parent / "day15" / f"webcam-{time.time_ns()}"
+        args.scenario = "webcam"
     with mujoco.Renderer(model, height=180, width=320) as renderer:
         trial = Episode(model, renderer, folder, scenario=args.scenario)
-        if args.viewer:
+        if args.viewer or args.webcam:
             from mujoco import viewer
             import threading
             before = set(threading.enumerate())
@@ -451,7 +476,10 @@ def main():
                 trial.window.cam.distance = .92
         failure = None
         try:
-            sim.run_pick(model, data, recorder=trial, scenario=args.scenario)
+            if args.webcam:
+                sim.run_webcam(model, data, trial.window, trial=trial)
+            else:
+                sim.run_pick(model, data, recorder=trial, scenario=args.scenario)
         except (Exception, KeyboardInterrupt) as exc:
             failure = f"{type(exc).__name__}: {exc}"
             raise

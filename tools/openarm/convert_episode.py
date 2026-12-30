@@ -73,9 +73,11 @@ def convert(folder, output):
     draw.text((10,225), "LeRobot v3.0    /    Ảnh đọc lại qua SDK", font=font, fill="#76efde")
     for i,k in enumerate(steps):
         row = ds[i]
+        # Compare at the storage precision of LeRobot timestamps, including after 32 s.
+        expected_time = float(np.float32(k * info["dt_s"]))
         if (row["task"] != info["prompt"] or int(row["sim_step"].item()) != k
                 or row["frame_index"].item() != i or row["episode_index"].item() != 0
-                or abs(row["timestamp"].item()-k*info["dt_s"]) > 1e-6):
+                or row["timestamp"].item() != expected_time):
             raise ValueError(f"Task or timeline mismatch at frame {i}")
         for name, values in arrays.items():
             np.testing.assert_array_equal(row[name].numpy(),values[k])

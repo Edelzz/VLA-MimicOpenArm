@@ -1,5 +1,18 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 15 · Hoàn thành 3/3 · Ghi thử webcam, ngoài đợt chính thức
+
+Từ gốc repo chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-scene`, sau đó thay cờ bằng `--check-mimic` và `--webcam`. Hai lần reset cho tâm hộp sau 1 s (0,32 / −0,16 / 0,30989224) m, đích (0,32 / −0,32 / 0,28) m. Giả lập đạt 305 mẫu, 299 lần áp lệnh. Không có D415. Webcam Sonix mediapipe_plane 60,002 s, 25,18 Hz, vật lý 1.000 Hz. 725 TRACK đúng dấu và scale, 137 LIMIT, 612 HOLD giữ nguyên đích và ctrl, 37 ANCHOR. 519 lệnh mở, 343 đóng. Sai số FK trung vị 1,096 mm, p95 6,337 mm. Chưa xác định tỷ lệ mất dấu ngoài ý muốn hoặc khả năng gắp liên tục. Nhất đã xác nhận viewer Bước 1.
+
+Bước 2 chạy `.venv/bin/python tools/openarm/record_episode.py --webcam` từ gốc repo. Mỗi lần chạy tạo lượt mới. Giữ `results/day15/webcam-1798615911729720201`, episode 0, pilot ngoài đợt chính thức. Mở kẹp và tiếp cận tự động tới bước 3000, sau đó webcam RGB mediapipe_plane. 35.215 state, 35.214 action, 354 ảnh MuJoCo. PickScore success=true, nâng 58,996 mm, nhả bước 33013, ổn định 2 s, dư 5,607 mm. Ảnh mô phỏng phù hợp với diễn biến. RTF 0,718. Bước 3 đạt 1/1 lượt thử. Validator 0.4.0 đạt, reset khớp 260 giá trị. Replay headless 35.214 action, success=true, sai lệch tâm hộp cuối và độ nâng 0 mm, RMS site 0,00001244 mm. LeRobot v3.0 10 FPS khớp 353/353 frame, gồm RGB, state, velocity, action, task và bước. Đã sửa kiểm tra timestamp float32 ở frame 321. Kết quả trong `results/day14/webcam-1798615911729720201/` theo đường dẫn mặc định của công cụ Day 14, gồm replay.json, comparison.png và lerobot/. Trước thu chính thức cần tách lượt có hỗ trợ, kiểm tra mất dấu và tốc độ ghi. D415 chưa kiểm chứng.
+
+```bash
+T=results/day15/webcam-1798615911729720201
+.venv/bin/python tools/openarm/record_episode.py --validate "$T"
+.venv/bin/python tools/openarm/replay_episode.py "$T"
+.venv/bin/python tools/openarm/convert_episode.py "$T"
+```
+
 ## Day 14 · Hoàn thành 3/3 · Validator, replay và LeRobot
 
 Từ gốc repo chạy `.venv/bin/python tools/openarm/record_episode.py --validate results/day13/scripted-1798604216740595712`. Lặp với `results/day12/scripted-1798602226259828520`. Log cục bộ trong results/day14/<trial_id>.log. Cả hai episode "0" dùng kịch bản, openarm-dataset-validate 0.4.0 trả mã 0. SDK đọc 12.621 trạng thái, 12.620 lệnh, 128 JPEG RGB 320×180. Thứ tự kênh, timestamp, nhãn và 260 giá trị reset khớp. Hai lượt trùng initial_state, qpos, qvel, ctrl64, lịch bước, bước ảnh và tâm hộp cuối.

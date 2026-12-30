@@ -1443,14 +1443,21 @@ def record_samples(model, data, window=None):
     inspect_samples(path)
 
 
-def prepare_mimic(model, data):
+def prepare_mimic(model, data, trial=None):
     reset_home(model, data)
     dt = model.opt.timestep
     home = data.ctrl.copy()
     finger = model.actuator("right_finger1_ctrl").id
     left = [i for i in range(model.nu) if model.actuator(i).name.startswith("left_")]
-    data.ctrl[finger] = grip_target(model, .65)
-    mujoco.mj_step(model, data, nstep=round(1/dt))
+    opening = home.copy()
+    opening[finger] = grip_target(model, .65)
+    if trial is None:
+        data.ctrl[:] = opening
+        mujoco.mj_step(model, data, nstep=round(1/dt))
+    else:
+        trial.begin(data)
+        for _ in range(round(1/dt)):
+            trial.advance(data, opening, "open")
     mujoco.mj_forward(model, data)
     ref = pick_points(data)["1"][1]
     approach, _, _ = solve_xyz(model, data, ref, jaws=True, top_down=True)
@@ -1459,8 +1466,12 @@ def prepare_mimic(model, data):
     initial = data.ctrl.copy()
     for i in range(round(2/dt)):
         u = min(1., i*dt/1.5)
-        data.ctrl[:] = initial + u*u*(3-2*u)*(approach-initial)
-        mujoco.mj_step(model, data)
+        control = initial + u*u*(3-2*u)*(approach-initial)
+        if trial is None:
+            data.ctrl[:] = control
+            mujoco.mj_step(model, data)
+        else:
+            trial.advance(data, control, "approach")
     mujoco.mj_forward(model, data)
     return ref, home, finger, left
 
@@ -1481,7 +1492,7 @@ def apply_webcam(model, data, stream, cmd, arrival):
     return ("LIMIT" if target.limited_axes else "TRACK"), time.monotonic()
 
 
-def run_webcam(model, data, window, writer=None):
+def run_webcam(model, data, window, writer=None, *, trial=None):
     import threading
     from collections import Counter, deque
     import numpy as np
@@ -1494,7 +1505,7 @@ def run_webcam(model, data, window, writer=None):
         from webcam_input import planar_stream
         from vision import webcam_worker
 
-    ref, home, _, left = prepare_mimic(model, data)
+    ref, home, _, left = prepare_mimic(model, data, trial)
     stream = planar_stream(ref)
     latest = deque(maxlen=1)
     stop = threading.Event()
@@ -1503,7 +1514,7 @@ def run_webcam(model, data, window, writer=None):
     worker = threading.Thread(target=webcam_worker, args=(latest, stop, errors, status), daemon=True)
     stats = Counter()
     timings, measured = [], []
-    max_lift = None
+    motion = []
     start = None
     tick = 0
     dt = model.opt.timestep
@@ -1520,6 +1531,10 @@ def run_webcam(model, data, window, writer=None):
                 start = next_render = now
             if now-start >= 60:
                 break
+            if trial is not None and int((now-start)/dt) <= tick:
+                time.sleep(.0005)
+                continue
+            old = data.ctrl.copy()
             if latest:
                 cmd = latest.pop()
                 arrival = time.monotonic()
@@ -1530,14 +1545,18 @@ def run_webcam(model, data, window, writer=None):
                 previous = stream.target
                 previous_ctrl = data.ctrl.copy()
                 state, applied = apply_webcam(model, data, stream, cmd, arrival)
+                if trial is not None:
+                    trial.info["hand_events"].append([len(trial.actions), float(cmd.t_capture),
+                        state, bool(cmd.valid), float(stream.target.grip), *map(float, stream.target.xyz_robot_m)])
                 if applied is None:
                     if stream.target is not previous or not np.array_equal(data.ctrl, previous_ctrl):
                         raise RuntimeError("Target or actuator changed during hold/reanchor")
                 elif state == "TRACK":
-                    rise = stream.mapping["hand_reference_m"][1] - cmd.xyz_camera_m[1]
-                    dz = stream.target.xyz_robot_m[2] - stream.mapping["gripper_reference_m"][2]
-                    if rise > 0 and (max_lift is None or rise > max_lift[0]):
-                        max_lift = (rise, dz)
+                    hand = np.subtract(cmd.xyz_camera_m, stream.mapping["hand_reference_m"])
+                    delta = np.subtract(stream.target.xyz_robot_m, stream.mapping["gripper_reference_m"])
+                    motion.append([hand[0], hand[1], *delta])
+                if not cmd.valid:
+                    stats["invalid"] += 1
                 stats[state] += 1
                 if applied is not None:
                     if record:
@@ -1553,6 +1572,23 @@ def run_webcam(model, data, window, writer=None):
             status[0] = f"{state}  grip={stream.target.grip:g}  Y={goal[1]:.3f} Z={goal[2]:.3f}"
             data.ctrl[left] = home[left]
             due = min(20, int((time.monotonic()-start)/dt)-tick)
+            if trial is not None:
+                control = data.ctrl.copy()
+                data.ctrl[:] = old
+                trial.marker = goal
+                for _ in range(due):
+                    trial.advance(data, control, "webcam")
+                    tick += 1
+                    if trial.score.reason() is None:
+                        break
+                if now >= next_render:
+                    d = trial.score_data
+                    actual = jaw_center(d)
+                    measured.append([*actual, finger_gap_mm(model, d), np.linalg.norm(goal-actual)*1000])
+                    next_render = now + .04
+                if trial.score.reason() is None:
+                    break
+                continue
             if due > 0:
                 mujoco.mj_step(model, data, nstep=due)
                 tick += due
@@ -1583,8 +1619,12 @@ def run_webcam(model, data, window, writer=None):
     elapsed = end-start
     received = sum(stats[k] for k in ("TRACK","LIMIT","HOLD","ANCHOR","STALE","IK_FAIL"))
     print("mediapipe_plane", dict(stats))
-    if max_lift is not None:
-        print("Largest unclipped lift (mm), virtual hand / target", np.array(max_lift)*1000)
+    if motion:
+        xy = np.array(motion)*1000
+        expected = np.column_stack((np.zeros(len(xy)), -xy[:, :2]*stream.mapping["scale"]))
+        np.testing.assert_allclose(xy[:, 2:], expected, atol=1e-8)
+        print("PASS unclipped [virtual dX dY | target dX dY dZ] mm, min/max:")
+        print(np.round([xy.min(axis=0), xy.max(axis=0)], 2))
     print(f"wall={elapsed:.3f}s rx={received/elapsed:.2f}Hz physics={tick/elapsed:.1f}Hz RTF={tick*dt/elapsed:.3f}")
     print("ms [receiver, frame read] -> ctrl median/p95", np.percentile(timings,[50,95],axis=0)*1000)
     print("FK xyz(m), gap(mm) min/max", np.min(measured,0)[:4], np.max(measured,0)[:4])
