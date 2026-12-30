@@ -369,6 +369,33 @@ Khi điều khiển liên tục, bộ điều khiển chờ sai số vị trí d
 | 9,53 s | Không còn tiếp xúc giữa má kẹp và hộp | Đã nhả vật |
 | 10,62–12,62 s | Hộp chỉ tiếp xúc với bàn, cách biên đích gần nhất 28,580 mm | Đạt điều kiện nằm trọn trong đích và ổn định |
 
+### Phân biệt nâng vật với thả rơi khi khởi tạo
+
+Trong cảnh Pedestal, đáy hộp ở cao độ 60 mm so với bàn ngay khi reset dù hai má chưa chạm vật. Sau 50 ms, vận tốc thẳng đứng là −0,4905 m/s. Sau 1 s hộp tựa bàn, độ lấn hình học 0,1078 mm. Vì vậy phép chấm cần đợi lần tựa bàn đầu tiên rồi mới xét độ nâng tối thiểu 50 mm khi có tiếp xúc hai má. Độ cao cực đại tính từ reset có thể dẫn tới kết luận sai.
+
+Với tâm lệch 20 mm dọc X của vùng đích rộng 120 mm, hộp cạnh 60 mm còn dư 10 mm khi thẳng. Khi quay 45° quanh Z, nửa bề rộng hình chiếu tăng từ 30 lên 42,426 mm và mép vượt 2,426 mm. Phép tính bằng ma trận quay trùng với phép chiếu trực tiếp tám đỉnh. Hai góc quay này là ví dụ hình học, chưa phải lượt gắp vật lý.
+
+### Theo dõi kết quả trong lúc ghi
+
+Bộ chấm quan sát trạng thái sau từng bước vật lý. Trong khi tay di chuyển, MuJoCo tính lại hình học và tiếp xúc trên bản sao tư thế để tránh dùng tiếp xúc của bước trước. Bộ chấm dựa vào trạng thái hộp và các bề mặt tiếp xúc, độc lập với tên pha của kịch bản. Một lần nhả có thể xảy ra khi vật còn ở trên không. Đồng hồ ổn định chỉ chạy khi hộp nằm trọn trong đích và chỉ tiếp xúc mặt bàn.
+
+Ở phép thử logic với dữ liệu tổng hợp, kết quả chuyển sang đạt sau đúng 2.000 khoảng thời gian 1 ms. Khi tâm dịch 1,1 mm hoặc hướng thay đổi 1,1° so với đầu cửa sổ, thời gian liên tục về 0. Vượt biên 0,1 mm cũng hủy cửa sổ. Kiểm tra ghi nhãn một bước không render ảnh xác nhận kết thúc không lỗi vẫn có thể cho nhãn thất bại. Phép thử này chưa đánh giá khả năng phân loại các lượt gắp hoàn chỉnh.
+
+### Đối chiếu nhãn tự động với ảnh của bốn kịch bản
+
+Trên cùng bố trí, tôi dùng actuator tay phải để thay đổi cách thao tác. Bộ chấm chỉ nhận trạng thái vật lý. Kết quả đọc lại qua SDK và ảnh ở các thời điểm chính khớp kỳ vọng cho cả bốn ca. Mã lượt đầy đủ nằm trong STATUS.md.
+
+| Tình huống | Nâng tối đa khi kẹp (mm) | Ổn định hợp lệ (s) | Kết quả |
+|---|---:|---:|---|
+| Gắp và nhả đúng đích | 114,382 | 3,544 | Thành công |
+| Đẩy bằng một má mở | 0 | 0 | Chưa nâng đủ |
+| Nhả ngay trên vị trí ban đầu | 114,326 | 0 | Ngoài đích |
+| Giữ trên vùng đích | 114,424 | 0 | Chưa nhả |
+
+Hai ảnh cuối của ca gắp đúng và ca đẩy đều cho thấy hộp trong đích. Ca đẩy có khoảng dư 26,754 mm nhưng thiếu mốc nâng nên đồng hồ ổn định hợp lệ chưa bắt đầu. Ở ca giữ, tâm hộp vẫn cao 424,516 mm theo world dù hình chiếu nằm trọn trong đích. Kiểm tra riêng XY hoặc ảnh cuối sẽ bỏ qua các khác biệt này. Ở lượt chuẩn, cửa sổ liên tục cuối bắt đầu từ bước 9076 và kết thúc ở bước 12620, gồm cả thời gian rút tay.
+
+Hai lần chuẩn bị đường đẩy trước đó không hội tụ IK và được lưu riêng. Tổng cộng có sáu bản ghi, một thành công và năm thất bại. Bốn tình huống có chủ đích kiểm tra logic chấm, chưa cho phép ước lượng tỷ lệ thành công khi người điều khiển bằng camera.
+
 ### Đáp ứng với luồng HandCommand giả lập
 
 Mẫu đầu đặt mốc tay tại (0,04 | −0,02 | 0,54) m và giữ độ mở 0,65. Từ đích ban đầu (0,32 | −0,16 | 0,409892) m, tay giả lần lượt đi sang phải, lên trên rồi ra xa camera, mỗi đoạn 80 mm. Với tỷ lệ 0,5, đích dịch lần lượt −40 mm theo Y, +40 mm theo Z và +40 mm theo X của hệ world. Sai số FK sau mỗi đoạn là 0,32, 0,86 và 0,38 mm. Đây là sai số tại ba điểm cuối, chưa phản ánh sai số cực đại dọc quỹ đạo hay sai số đo bàn tay.

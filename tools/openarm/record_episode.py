@@ -1,4 +1,4 @@
-"""Day 12. Record a scripted MuJoCo trial, with no camera or hardware input."""
+"""Record a scripted MuJoCo trial, with no camera or hardware input."""
 import argparse
 import json
 import time
@@ -17,13 +17,92 @@ if __package__:
 else:
     import view_pedestal as sim
 
-ROOT = Path(__file__).resolve().parents[2] / "results/day12"
+ROOT = Path(__file__).resolve().parents[2] / "results/day13"
 PROMPT = "Pick up the orange cube with the right gripper and place it inside the green target."
 STRIDE = 100
 
 
+class PickScore:
+    """One trial. Step numbers count elapsed physics intervals, not video frames."""
+    def __init__(self, dt):
+        self.dt = dt
+        self.last_step = -1
+        self.support_step = self.lift_step = self.release_step = None
+        self.stable_start = None
+        self.max_lift = self.stable_s = 0.
+        self.resets = 0
+        self.margin = None
+        self.table_only = False
+
+    def update(self, step, position, rotation, bottom, margin, supported, table_only, fingers):
+        if step != self.last_step + 1:
+            raise ValueError("Scoring requires consecutive physics steps")
+        self.last_step = step
+        self.margin = float(margin)
+        self.table_only = table_only
+        if self.support_step is None:
+            if supported:
+                self.support_step = step
+            return
+        if fingers == 2 and not supported:
+            self.max_lift = max(self.max_lift, float(bottom))
+            if self.lift_step is None and bottom >= sim.LIFT_M:
+                self.lift_step = step
+        if self.lift_step is None:
+            return
+        if fingers:
+            self.release_step = None
+        elif self.release_step is None:
+            self.release_step = step
+        eligible = self.release_step is not None and table_only and margin >= 0
+        if self.stable_start is not None:
+            delta = self.rotation.T @ rotation
+            degrees = np.degrees(np.arccos(np.clip((delta.trace()-1)/2, -1, 1)))
+            if (not eligible or np.linalg.norm(position-self.position) > sim.REST_DRIFT_M
+                    or degrees > sim.REST_ANGLE_DEG):
+                self.resets += 1
+                self.stable_start = None
+                self.stable_s = 0.
+        if eligible:
+            if self.stable_start is None:
+                self.stable_start = step
+                self.position, self.rotation = position.copy(), rotation.copy()
+            self.stable_s = (step-self.stable_start)*self.dt
+
+    def observe(self, model, data, step):
+        bottom, margin = sim.box_clearances(model, data)
+        contacts, fingers = sim.cube_contacts(model, data)
+        top = model.geom("table_top").id
+        cube = data.body("cube")
+        self.update(step, cube.xpos, cube.xmat.reshape(3,3), bottom, margin,
+                    top in contacts, contacts == {top}, len(fingers))
+
+    def reason(self):
+        if self.lift_step is None:
+            return "LIFT_INSUFFICIENT"
+        if self.release_step is None:
+            return "NOT_RELEASED"
+        if self.margin < 0:
+            return "OUTSIDE_GOAL"
+        if not self.table_only:
+            return "NOT_TABLE_ONLY"
+        if self.stable_s < sim.REST_S:
+            return "NOT_STABLE"
+        return None
+
+    def summary(self):
+        return dict(support_step=self.support_step, lift_step=self.lift_step,
+                    release_step=self.release_step, stable_start=self.stable_start,
+                    max_lift_mm=self.max_lift*1000, stable_s=self.stable_s,
+                    resets=self.resets, final_margin_mm=self.margin*1000,
+                    final_step=self.last_step, reason=self.reason(),
+                    thresholds=dict(lift_m=sim.LIFT_M, rest_s=sim.REST_S,
+                                    drift_m=sim.REST_DRIFT_M, rotation_deg=sim.REST_ANGLE_DEG))
+
+
 class Episode:
-    def __init__(self, model, renderer, folder, window=None):
+    def __init__(self, model, renderer, folder, window=None, scenario="baseline"):
+        self.scenario = scenario
         self.model = model
         self.window = window
         self.render_data = mujoco.MjData(model)
@@ -37,12 +116,15 @@ class Episode:
 
     def begin(self, data):
         m = self.model
+        self.score = PickScore(self.dt)
+        self.score.observe(m, data, 0)
+        self.score_data = mujoco.MjData(m)
         spec = mujoco.mjtState.mjSTATE_INTEGRATION
         integration = np.empty(mujoco.mj_stateSize(m, spec))
         mujoco.mj_getState(m, data, integration, spec)
         cam = self.writer.camera
         self.info = dict(
-            episode_id="0", trial_id=self.folder.name, method="scripted", official=False,
+            episode_id="0", trial_id=self.folder.name, method="scripted", official=False, scenario=self.scenario,
             prompt=PROMPT, scene_seed=None, model=str(sim.XML), mujoco=mujoco.__version__,
             openarm_mujoco=version("openarm-mujoco"), dt_s=self.dt,
             gravity=m.opt.gravity.tolist(), solver=int(m.opt.solver),
@@ -110,14 +192,47 @@ class Episode:
         if step % STRIDE == 0:
             self.image(data, step, stamp)
 
+    def after_step(self, data):
+        # mj_step leaves contacts at the pre-integration pose. Recompute on
+        # a separate state to avoid modifying the controller's solver state.
+        d = self.score_data
+        d.qpos[:] = data.qpos
+        d.time = data.time
+        mujoco.mj_fwdPosition(self.model, d)
+        self.score.observe(self.model, d, round(data.time/self.dt))
+
+    def wait_for_rest(self, data):
+        # Preserve the Day 09 observation window after retreat, with extra
+        # time to start a fresh window if the cube moves again.
+        for i in range(1, int(np.ceil(2*sim.REST_S/self.dt))+1):
+            self.apply(data, data.ctrl.copy(), "rest")
+            mujoco.mj_step(self.model, data)
+            mujoco.mj_forward(self.model, data)
+            self.score.observe(self.model, data, round(data.time/self.dt))
+            if i*self.dt >= sim.REST_S and self.score.reason() is None:
+                break
+
     def finish(self, data, failure):
         step = round(data.time/self.dt)
+        # A stop between apply() and mj_step leaves an unconsumed control.
+        if failure and len(self.actions) == step + 1:
+            self.actions.pop()
         if step == len(self.states):
             self.writer.observe(data, step)
             self.states.append(self.writer.obs)
         if not self.frames or self.frames[-1][0] != step:
             self.image(data, step)
-        self.info.update(success=failure is None, failure_reason=failure,
+        score = self.score.summary()
+        reason = score["reason"]
+        if failure:
+            reason = reason or "TRIAL_ABORTED"
+        elif score["final_step"] != step:
+            reason = "INCOMPLETE_SCORE"
+        elif reason == "NOT_STABLE":
+            reason = "STABILITY_TIMEOUT"
+        success = reason is None
+        mujoco.mj_forward(self.model, data)
+        self.info.update(success=success, failure_reason=reason, controller_error=failure, score=score,
                          phases=self.phases, final_step=step, final_time_s=data.time,
                          unix_end_ns=self.ns(time.monotonic()), images=len(self.frames),
                          final_cube_xyz=data.body("cube").xpos.tolist())
@@ -142,14 +257,15 @@ class Episode:
         hz = 1/self.dt
         meta = dict(version="0.4.0", location="MuJoCo", operator="Nguyễn Văn Nhất",
                     operation_type="scripted", tasks=[dict(prompt=PROMPT)],
-                    episodes=[dict(id="0", task_index=0, success=failure is None)],
+                    episodes=[dict(id="0", task_index=0, success=success)],
                     equipment=dict(id="OpenArmPedestal", version="2.0",
                                    embodiments=dict(arms=dict(id="OpenArm", version="2.0")),
                                    perceptions=dict(cameras=dict(scene=dict(width=320,height=180)))),
                     frequencies=dict(obs=dict(arms=dict(right=hz)), action=dict(arms=dict(right=hz)),
                                      cameras=dict(scene=hz/STRIDE)))
         (self.folder/"dataset/metadata.yaml").write_text(yaml.safe_dump(meta, allow_unicode=True))
-        print(f"{self.folder} success={failure is None} reason={failure} "
+        print("Score", score)
+        print(f"{self.folder} success={success} reason={reason} "
               f"obs={len(obs)} actions={len(act)} RGB={len(self.frames)} sim={data.time:.3f}s")
 
 
@@ -254,14 +370,15 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--viewer", action="store_true")
     mode.add_argument("--inspect", type=Path, metavar="TRIAL", help="Check an existing trial folder")
+    parser.add_argument("--scenario", choices=("baseline", "push", "drop", "hold"), default="baseline")
     args = parser.parse_args()
     if args.inspect is not None:
         inspect_episode(args.inspect)
         return
     model, data = sim.load_home(tabletop=True)
-    folder = ROOT / f"scripted-{time.time_ns()}"
+    folder = ROOT / f"scripted-{args.scenario}-{time.time_ns()}"
     with mujoco.Renderer(model, height=180, width=320) as renderer:
-        trial = Episode(model, renderer, folder)
+        trial = Episode(model, renderer, folder, scenario=args.scenario)
         if args.viewer:
             from mujoco import viewer
             import threading
@@ -273,7 +390,7 @@ def main():
                 trial.window.cam.distance = .92
         failure = None
         try:
-            sim.run_pick(model, data, recorder=trial)
+            sim.run_pick(model, data, recorder=trial, scenario=args.scenario)
         except (Exception, KeyboardInterrupt) as exc:
             failure = f"{type(exc).__name__}: {exc}"
             raise

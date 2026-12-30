@@ -1,5 +1,21 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 13 · Bước 3/3 · Đã đối chiếu nhãn với ảnh MuJoCo
+
+Chạy từ gốc repo `.venv/bin/python tools/openarm/view_pedestal.py --check-criteria` và `--check-contacts`. Sau reset đáy hộp cách bàn 60 mm, sau 50 ms còn 47,4923 mm, vận tốc Z −0,4905 m/s. Tại 1 s chỉ chạm bàn, đáy −0,1078 mm, chưa chạm kẹp. Không tính rơi tự do là nâng. Kiểm tra hình học độc lập với tám đỉnh ở độ lệch tâm 20 mm cho dư 10 mm khi yaw 0° và vượt 2,426 mm khi yaw 45°. Đã ghi dung sai trong CONTRACT.md. 26/26 test hiện có đạt.
+
+**Bước 2.** PickScore mới khởi tạo khi reset. Recorder chấm từng bước, ghi success vào metadata.yaml và lưu chẩn đoán theo mã lượt trong 0.json, giữ cả lượt hỏng tại results/day13/. Chạy `.venv/bin/python -m unittest discover -s tests -p test_pick_score.py -v`. Ba kiểm thử đạt. Dữ liệu tổng hợp cho thấy 1.999 khoảng 1 ms chưa đủ, 2.000 khoảng đạt. Dịch 1,1 mm, xoay 1,1° hoặc vượt biên 0,1 mm đều hủy cửa sổ. Kiểm thử ghi tạm một bước MuJoCo không render xác nhận cùng nhãn thất bại trong YAML và JSON. Episode cũ thiếu lịch sử tiếp xúc, giữ nguyên nhãn.
+**Bước 3.** Chạy từ gốc repo `.venv/bin/python tools/openarm/record_episode.py --viewer --scenario baseline`, thay baseline bằng push, drop hoặc hold. Đọc lại bằng `.venv/bin/python tools/openarm/record_episode.py --inspect results/day13/<trial_id>`. Mỗi thư mục có episode_id "0". Ảnh đối chiếu cục bộ results/day13/comparison.png. Tất cả đều chạy vật lý bằng actuator tay phải, không sửa trạng thái hộp.
+
+| trial_id | Nâng hợp lệ tối đa (mm) | Ổn định hợp lệ (s) | Dư biên cuối (mm) | Nhãn |
+|---|---:|---:|---:|---|
+| scripted-1798604216740595712 | 114,382 | 3,544 | 28,580 | true |
+| scripted-push-1798604323573103851 | 0 | 0 | 26,754 | false · LIFT_INSUFFICIENT |
+| scripted-drop-1798604270607155493 | 114,326 | 0 | −132,534 | false · OUTSIDE_GOAL |
+| scripted-hold-1798604302165657928 | 114,424 | 0 | 29,387 | false · NOT_RELEASED |
+
+Đã giữ hai lượt đẩy dừng vì IK trước khi chạm hộp, cùng nhãn LIFT_INSUFFICIENT. scripted-push-1798604256177793014 lỗi descend 7,34 mm, scripted-push-1798604287690539535 lỗi align 12,26 mm. Đã đổi má đẩy và thêm điểm tiếp cận trung gian. Cả sáu lượt đọc lại được, bốn ca hoàn chỉnh đúng nhãn dự kiến. Không tính vào demo mimic. Không chấm lại bản ghi Day 12 cũ.
+
 ## Day 12 · Bước 3/3 · Đã ghi và đọc lại một episode
 
 Đã đối chiếu schema openarm-dataset 0.4.0 từ mã nguồn PyPI với RobotSample và SampleWriter. Ở bước 1 gói chưa cài trong .venv. Đã kiểm tra trên V2 Pedestal, qpos/qvel 9–16, ctrl 8–15 theo thứ tự J1–J7 rồi finger1. Xem CONTRACT.md cho ánh xạ và đồng hồ. Chạy từ gốc repo `.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic` và thay cờ bằng `--inspect-webcam`. Hai bản thử cũ đạt 105/105 và 60/60 nhưng bắt đầu ở bước 3000 và 14237. Đã thử chuyển ba vector sang Parquet float32 trong RAM với PyArrow 21.0.0.

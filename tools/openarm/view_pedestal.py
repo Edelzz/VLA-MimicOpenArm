@@ -900,18 +900,86 @@ def pick_points(data):
     }
 
 
-def box_clearances(model, data):
-    """Lowest corner above tabletop and signed XY margin of the rotated box."""
+LIFT_M = .05
+REST_S = 2.
+REST_DRIFT_M = .001
+REST_ANGLE_DEG = 1.
+
+
+def projected_margin(offset, rotation, half_size, goal_half_size):
+    """Signed minimum edge margin in goal coordinates, including box tilt."""
     import numpy as np
 
-    box = data.geom("cube_box")
-    goal = data.site("goal")
-    extent = np.abs(box.xmat.reshape(3, 3)) @ model.geom(box.id).size
-    margin = model.site(goal.id).size[:2] - np.abs(box.xpos[:2] - goal.xpos[:2]) - extent[:2]
-    return box.xpos[2] - extent[2] - goal.xpos[2], margin.min()
+    extent = np.abs(rotation[:2]) @ half_size
+    return (goal_half_size[:2] - np.abs(offset[:2]) - extent).min()
 
 
-def verify_rest(model, data, window, recorder=None):
+def box_clearances(model, data):
+    """Lowest corner above the horizontal table and margin in the goal plane."""
+    import numpy as np
+
+    box, top, goal = data.geom("cube_box"), data.geom("table_top"), data.site("goal")
+    half = model.geom(box.id).size
+    rotation = box.xmat.reshape(3, 3)
+    height = box.xpos[2] - np.abs(rotation[2]) @ half
+    surface = top.xpos[2] + model.geom(top.id).size[2]
+    local = goal.xmat.reshape(3, 3).T
+    margin = projected_margin(local @ (box.xpos-goal.xpos), local @ rotation,
+                              half, model.site(goal.id).size)
+    return height - surface, margin
+
+
+def cube_contacts(model, data):
+    """Return the geom IDs touching the cube and the right fingers involved."""
+    cube = model.geom("cube_box").id
+    fingers = {model.body(f"openarm_right_ee_{side}_finger").id for side in ("inner","outer")}
+    neighbors = set()
+    for contact in data.contact:
+        a, b = contact.geom
+        if a == cube or b == cube:
+            neighbors.add(int(b if a == cube else a))
+    return neighbors, {int(model.geom_bodyid[i]) for i in neighbors} & fingers
+
+
+def check_criteria(model, data):
+    """Probe free fall and settling. Rotated examples are geometry only."""
+    import numpy as np
+
+    reset_home(model, data)
+    cube = data.body("cube")
+    top = model.geom("table_top").id
+    print("cube_box, table_top, goal IDs:", model.geom("cube_box").id, top, model.site("goal").id)
+    speed = np.empty(6)
+    for t in (0., .05, 1.):
+        steps = round((t-data.time)/model.opt.timestep)
+        if steps:
+            mujoco.mj_step(model, data, nstep=steps)
+        mujoco.mj_forward(model, data)
+        mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, cube.id, speed, 0)
+        bottom, margin = box_clearances(model, data)
+        touching, fingers = cube_contacts(model, data)
+        print(f"t={data.time:.3f}s xyz(m)={cube.xpos.round(7)} quat(wxyz)={cube.xquat.round(6)} "
+              f"v(m/s)={speed[3:].round(6)} omega(rad/s)={speed[:3].round(6)} "
+              f"bottom={bottom*1000:.4f}mm margin={margin*1000:.3f}mm "
+              f"table_only={touching == {top}} fingers={len(fingers)}")
+        if fingers or (t == 1. and (touching != {top} or margin >= 0)):
+            raise AssertionError("Unexpected reset contacts or layout")
+    half = model.geom("cube_box").size
+    goal_half = model.site("goal").size
+    for deg in (0,45):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        rotation = np.array([[c,-s,0],[s,c,0],[0,0,1]])
+        offset = np.array([.020,0,0])
+        margin = projected_margin(offset, rotation, half, goal_half)
+        corners = np.array([[x,y,z] for x in (-1,1) for y in (-1,1) for z in (-1,1)])
+        edges = (corners * half) @ rotation.T + offset
+        np.testing.assert_allclose(margin, (goal_half[:2]-np.abs(edges[:,:2])).min(), atol=1e-12)
+        print(f"Geometry only: offset=20mm yaw={deg}deg margin={1000*margin:.3f}mm")
+    print(f"PASS geometry | lift >= {LIFT_M*1000:g}mm with both fingers after support | "
+          f"table only, inside for {REST_S:g}s within {REST_DRIFT_M*1000:g}mm / {REST_ANGLE_DEG:g}deg")
+
+
+def verify_rest(model, data, window):
     """Require continuous support, release, containment and bounded pose drift."""
     import numpy as np
 
@@ -921,10 +989,8 @@ def verify_rest(model, data, window, recorder=None):
     dt = model.opt.timestep
     start = time.monotonic()
     margin_min, drift_max, angle_max = math.inf, 0., 0.
-    for i in range(math.ceil(2. / dt) + 1):
+    for i in range(math.ceil(REST_S / dt) + 1):
         if i:
-            if recorder is not None:
-                recorder.apply(data, data.ctrl.copy(), "rest")
             mujoco.mj_step(model, data)
             mujoco.mj_forward(model, data)
         neighbors = set()
@@ -936,7 +1002,7 @@ def verify_rest(model, data, window, recorder=None):
         drift = np.linalg.norm(cube.xpos - pos)
         delta = rot.T @ cube.xmat.reshape(3, 3)
         angle = math.degrees(math.acos(np.clip((delta.trace()-1)/2, -1, 1)))
-        if neighbors != {table} or margin < 0 or drift > .001 or angle > 1.:
+        if neighbors != {table} or margin < 0 or drift > REST_DRIFT_M or angle > REST_ANGLE_DEG:
             raise RuntimeError(f"rest at {i*dt:.3f}s: contacts={neighbors}, margin={margin*1000:.3f}mm "
                                f"drift={drift*1000:.4f}mm rotation={angle:.4f}deg")
         margin_min = min(margin_min, margin)
@@ -953,7 +1019,7 @@ def verify_rest(model, data, window, recorder=None):
           f"rotation={angle_max:.6f}deg", flush=True)
 
 
-def run_pick(model, data, window=None, recorder=None):
+def run_pick(model, data, window=None, recorder=None, *, scenario="baseline"):
     """One uninterrupted actuator-driven trial, with no object state edits."""
     import numpy as np
 
@@ -980,6 +1046,18 @@ def run_pick(model, data, window=None, recorder=None):
         ("release", None, .65, .5),
         ("retreat", "4", None, 1.0),
     ]
+    if scenario == "drop":
+        # Open over the original position immediately after lift.
+        phases = phases[:5] + [phases[7]]
+    elif scenario == "hold":
+        phases = phases[:6]
+    elif scenario == "push":
+        # Only the outer finger touches the rear face. Keep the jaws open.
+        phases = phases[:1] + [("approach", "1", None, 1.5), ("align", "above", None, 1.), ("descend", "behind", None, 1.)]
+        phases += [("push", f"slide{i}", None, .35) for i in range(1, 9)]
+        phases += [("withdraw", "back", None, .6), ("retreat", "up", None, 1.)]
+    elif scenario != "baseline":
+        raise ValueError(scenario)
     for phase, key, grip, duration in phases:
         initial = data.ctrl.copy()
         target = None
@@ -1003,6 +1081,8 @@ def run_pick(model, data, window=None, recorder=None):
             else:
                 recorder.apply(data, control, phase)
             mujoco.mj_step(model, data)
+            if recorder is not None:
+                recorder.after_step(data)
             touching = set()
             for contact in data.contact:
                 bodies = set(model.geom_bodyid[contact.geom])
@@ -1044,14 +1124,27 @@ def run_pick(model, data, window=None, recorder=None):
         if phase == "open":
             origin = cube.xpos.copy()
             points = pick_points(data)
+            if scenario == "push":
+                start_push = origin + [-.053, .080, -.01]
+                end_push = start_push.copy()
+                end_push[1] = data.site("goal").xpos[1] + .058
+                points["above"] = ("align", start_push + [0,0,.055])
+                points["behind"] = ("descend", start_push)
+                for i, pt in enumerate(np.linspace(start_push, end_push, 9)[1:], 1):
+                    points[f"slide{i}"] = ("push", pt)
+                points["back"] = ("withdraw", end_push + [0,.04,0])
+                points["up"] = ("retreat", end_push + [0,.04,.11])
         if phase in ("lift", "transport"):
             rise = cube.xpos[2] - origin[2]
             bottom, _ = box_clearances(model, data)
             print(f"Cube rise={rise*1000:.2f}mm bottom above table={bottom*1000:.3f}mm")
-            if bottom < .05 or len(touching) != 2:
+            if bottom < LIFT_M or len(touching) != 2:
                 raise RuntimeError(f"{phase}: cube not held")
 
-    verify_rest(model, data, window, recorder)
+    if recorder is None:
+        verify_rest(model, data, window)
+    else:
+        recorder.wait_for_rest(data)
 
 
 def run_reach(model, data, show, *, waypoints=False):
@@ -1603,6 +1696,7 @@ def main():
     modes.add_argument("--check-waypoints", action="store_true", help="Measure open top-down poses")
     modes.add_argument("--reach", action="store_true", help="View three independent tabletop IK probes")
     modes.add_argument("--check-reach", action="store_true", help="Measure tabletop IK reach")
+    modes.add_argument("--check-criteria", action="store_true", help="Inspect cube pose, contacts and edge margins")
     modes.add_argument("--check-contacts", action="store_true", help="Check cube support and open gap")
     modes.add_argument("--scene", action="store_true", help="View tabletop, cube and goal")
     modes.add_argument("--check-scene", action="store_true", help="Check free fall and settling")
@@ -1624,7 +1718,7 @@ def main():
     modes.add_argument("--headless", action="store_true", help="Run 100 physics steps without a window")
     modes.add_argument("--check-home", action="store_true", help="Inspect right arm and verify reset")
     args = parser.parse_args()
-    tabletop = args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
+    tabletop = args.check_criteria or args.scene or args.check_scene or args.check_contacts or args.reach or args.check_reach
     waypoints = args.waypoints or args.check_waypoints
     pick = args.pick or args.check_pick
     if args.inspect_mimic or args.inspect_webcam:
@@ -1675,6 +1769,9 @@ def main():
         return
     if args.reach or args.check_reach:
         run_reach(model, data, args.reach)
+        return
+    if args.check_criteria:
+        check_criteria(model, data)
         return
     if args.check_contacts:
         check_contacts(model, data)
