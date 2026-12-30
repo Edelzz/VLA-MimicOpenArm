@@ -911,7 +911,7 @@ def box_clearances(model, data):
     return box.xpos[2] - extent[2] - goal.xpos[2], margin.min()
 
 
-def verify_rest(model, data, window):
+def verify_rest(model, data, window, recorder=None):
     """Require continuous support, release, containment and bounded pose drift."""
     import numpy as np
 
@@ -923,6 +923,8 @@ def verify_rest(model, data, window):
     margin_min, drift_max, angle_max = math.inf, 0., 0.
     for i in range(math.ceil(2. / dt) + 1):
         if i:
+            if recorder is not None:
+                recorder.apply(data, data.ctrl.copy(), "rest")
             mujoco.mj_step(model, data)
             mujoco.mj_forward(model, data)
         neighbors = set()
@@ -951,11 +953,13 @@ def verify_rest(model, data, window):
           f"rotation={angle_max:.6f}deg", flush=True)
 
 
-def run_pick(model, data, window=None):
+def run_pick(model, data, window=None, recorder=None):
     """One uninterrupted actuator-driven trial, with no object state edits."""
     import numpy as np
 
     reset_home(model, data)
+    if recorder is not None:
+        recorder.begin(data)
     home = data.ctrl.copy()
     ids = [model.actuator(f"right_joint{i}_ctrl").id for i in range(1, 8)]
     finger = model.actuator("right_finger1_ctrl").id
@@ -992,8 +996,12 @@ def run_pick(model, data, window=None):
         for tick in range(1, round(timeout / dt) + 1):
             elapsed = tick * dt
             u = min(1., elapsed / duration)
-            data.ctrl[:] = initial + u*u*(3-2*u)*(cmd-initial)
-            data.ctrl[left] = home[left]
+            control = initial + u*u*(3-2*u)*(cmd-initial)
+            control[left] = home[left]
+            if recorder is None:
+                data.ctrl[:] = control
+            else:
+                recorder.apply(data, control, phase)
             mujoco.mj_step(model, data)
             touching = set()
             for contact in data.contact:
@@ -1043,7 +1051,7 @@ def run_pick(model, data, window=None):
             if bottom < .05 or len(touching) != 2:
                 raise RuntimeError(f"{phase}: cube not held")
 
-    verify_rest(model, data, window)
+    verify_rest(model, data, window, recorder)
 
 
 def run_reach(model, data, show, *, waypoints=False):
@@ -1239,7 +1247,7 @@ class SampleWriter:
     def observe(self, data, step):
         self.obs = (step, time.monotonic(), data.qpos[self.q], data.qvel[self.v])
 
-    def capture(self, model, data, t_action):
+    def sample(self, model, data, t_action):
         import numpy as np
 
         step, t_obs, qpos, qvel = self.obs
@@ -1254,6 +1262,10 @@ class SampleWriter:
                              qpos, qvel, action, rgb)
         if round(data.time / model.opt.timestep) != step:
             raise RuntimeError("Physics advanced between observation and RGB")
+        return sample
+
+    def capture(self, model, data, t_action):
+        sample = self.sample(model, data, t_action)
         row = self.rows[self.count]
         for name, value in vars(sample).items():
             row[name] = value

@@ -1,0 +1,290 @@
+"""Day 12. Record a scripted MuJoCo trial, with no camera or hardware input."""
+import argparse
+import json
+import time
+from importlib.metadata import version
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import yaml
+from PIL import Image
+
+if __package__:
+    from . import view_pedestal as sim
+else:
+    import view_pedestal as sim
+
+ROOT = Path(__file__).resolve().parents[2] / "results/day12"
+PROMPT = "Pick up the orange cube with the right gripper and place it inside the green target."
+STRIDE = 100
+
+
+class Episode:
+    def __init__(self, model, renderer, folder, window=None):
+        self.model = model
+        self.window = window
+        self.render_data = mujoco.MjData(model)
+        self.folder = folder
+        self.base = folder / "dataset/episodes/0"
+        self.images = self.base / "cameras/scene"
+        self.images.mkdir(parents=True)
+        self.writer = sim.SampleWriter(model, renderer, None, "0")
+        self.states, self.actions, self.frames, self.phases = [], [], [], []
+        self.dt = model.opt.timestep
+
+    def begin(self, data):
+        m = self.model
+        spec = mujoco.mjtState.mjSTATE_INTEGRATION
+        integration = np.empty(mujoco.mj_stateSize(m, spec))
+        mujoco.mj_getState(m, data, integration, spec)
+        cam = self.writer.camera
+        self.info = dict(
+            episode_id="0", trial_id=self.folder.name, method="scripted", official=False,
+            prompt=PROMPT, scene_seed=None, model=str(sim.XML), mujoco=mujoco.__version__,
+            openarm_mujoco=version("openarm-mujoco"), dt_s=self.dt,
+            gravity=m.opt.gravity.tolist(), solver=int(m.opt.solver),
+            joints=sim.RIGHT_JOINTS, actuators=sim.RIGHT_MOTORS,
+            units=["rad", "rad/s", "rad"], state_spec=int(spec),
+            initial_state=integration.tolist(), initial_qpos=data.qpos.tolist(),
+            initial_qvel=data.qvel.tolist(), initial_ctrl=data.ctrl.tolist(),
+            goal_xyz=data.site("goal").xpos.tolist(), goal_half_size=m.site("goal").size.tolist(),
+            cube_xyz=data.body("cube").xpos.tolist(), cube_quat=data.body("cube").xquat.tolist(),
+            cube_mass_kg=float(m.body("cube").mass[0]),
+            table_xyz=data.geom("table_top").xpos.tolist(),
+            camera=dict(lookat=cam.lookat.tolist(), distance=cam.distance,
+                        azimuth=cam.azimuth, elevation=cam.elevation, stride=STRIDE),
+            controller=dict(mode="position", top_down=True, gravity_offset=True,
+                            gains=m.actuator_gainprm[self.writer.ids,0].tolist(),
+                            limits=m.actuator_ctrlrange[self.writer.ids].tolist()))
+        for name in ("cube_box", "table_top"):
+            geom = m.geom(name)
+            self.info[name] = dict(half_size=geom.size.tolist(), friction=geom.friction.tolist())
+        self.start = time.monotonic()
+        self.epoch = time.time_ns()
+        self.info.update(monotonic_start_s=self.start, unix_start_ns=self.epoch)
+
+    def ns(self, stamp):
+        return self.epoch + round((stamp-self.start)*1e9)
+
+    def image(self, data, step, applied=None):
+        # Forward on a copy, so rendering cannot change solver warm starts or contacts.
+        d = self.render_data
+        d.time = data.time
+        d.qpos[:] = data.qpos
+        d.qvel[:] = data.qvel
+        d.ctrl[:] = data.ctrl
+        mujoco.mj_forward(self.model, d)
+        if applied is not None:
+            sample = self.writer.sample(self.model, d, applied)
+            rgb, stamp = sample.rgb, sample.t_rgb
+        else:
+            renderer = self.writer.renderer
+            renderer.update_scene(d, camera=self.writer.camera)
+            renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = False
+            rgb = renderer.render()
+            stamp = time.monotonic()
+        Image.fromarray(rgb).save(self.images / f"{self.ns(stamp)}.jpeg", quality=95)
+        self.frames.append((step, stamp))
+        if self.window is not None and self.window.is_running():
+            self.window.sync()
+            time.sleep(max(0., self.start + data.time - time.monotonic()))
+
+    def apply(self, data, control, phase):
+        step = len(self.actions)
+        if round(data.time/self.dt) != step:
+            raise RuntimeError("Missing physics step")
+        w = self.writer
+        limits = self.model.actuator_ctrlrange[w.ids]
+        if not np.isfinite(control).all() or np.any(control[w.ids] < limits[:,0]) or np.any(control[w.ids] > limits[:,1]):
+            raise ValueError(f"Invalid controls at step {step}")
+        if not self.phases or self.phases[-1][1] != phase:
+            self.phases.append((step, phase))
+        w.observe(data, step)
+        data.ctrl[:] = control
+        stamp = time.monotonic()
+        self.states.append(w.obs)
+        self.actions.append((stamp, data.ctrl[w.ids]))
+        if step % STRIDE == 0:
+            self.image(data, step, stamp)
+
+    def finish(self, data, failure):
+        step = round(data.time/self.dt)
+        if step == len(self.states):
+            self.writer.observe(data, step)
+            self.states.append(self.writer.obs)
+        if not self.frames or self.frames[-1][0] != step:
+            self.image(data, step)
+        self.info.update(success=failure is None, failure_reason=failure,
+                         phases=self.phases, final_step=step, final_time_s=data.time,
+                         unix_end_ns=self.ns(time.monotonic()), images=len(self.frames),
+                         final_cube_xyz=data.body("cube").xpos.tolist())
+        (self.folder/"0.json").write_text(json.dumps(self.info, indent=2, allow_nan=False))
+        obs = [row[1] for row in self.states]
+        act = [row[0] for row in self.actions]
+        np.savez_compressed(self.folder/"0.npz", sim_step=np.arange(len(obs)),
+                            t_obs=obs, t_action=act, rgb_step=[x[0] for x in self.frames],
+                            t_rgb=[x[1] for x in self.frames],
+                            ctrl64=np.asarray([x[1] for x in self.actions]).reshape(-1,8))
+
+        def write(kind, stamps, **vectors):
+            path = self.base / kind / "arms/right/state.parquet"
+            path.parent.mkdir(parents=True)
+            cols = {"timestamp": pa.array([self.ns(t) for t in stamps], type=pa.timestamp("ns"))}
+            for key, values in vectors.items():
+                cols[key] = pa.array(values, type=pa.list_(pa.float32()))
+            pq.write_table(pa.table(cols), path)
+
+        write("obs", obs, qpos=[x[2] for x in self.states], qvel=[x[3] for x in self.states])
+        write("action", act, qpos=[x[1] for x in self.actions])
+        hz = 1/self.dt
+        meta = dict(version="0.4.0", location="MuJoCo", operator="Nguyễn Văn Nhất",
+                    operation_type="scripted", tasks=[dict(prompt=PROMPT)],
+                    episodes=[dict(id="0", task_index=0, success=failure is None)],
+                    equipment=dict(id="OpenArmPedestal", version="2.0",
+                                   embodiments=dict(arms=dict(id="OpenArm", version="2.0")),
+                                   perceptions=dict(cameras=dict(scene=dict(width=320,height=180)))),
+                    frequencies=dict(obs=dict(arms=dict(right=hz)), action=dict(arms=dict(right=hz)),
+                                     cameras=dict(scene=hz/STRIDE)))
+        (self.folder/"dataset/metadata.yaml").write_text(yaml.safe_dump(meta, allow_unicode=True))
+        print(f"{self.folder} success={failure is None} reason={failure} "
+              f"obs={len(obs)} actions={len(act)} RGB={len(self.frames)} sim={data.time:.3f}s")
+
+
+def inspect_episode(folder):
+    """Read a Day 12 scripted trial without starting physics or changing the dataset."""
+    import openarm_dataset
+    from PIL import ImageDraw, ImageFont
+
+    def require(ok, reason):
+        if not ok:
+            raise ValueError(reason)
+
+    info = json.loads((folder/"0.json").read_text())
+    with np.load(folder/"0.npz", allow_pickle=False) as file:
+        log = dict(file)
+    dataset = openarm_dataset.Dataset(folder/"dataset")
+    ep, = dataset.meta.episodes
+    require(dataset.meta.version == "0.4.0" and ep["id"] == info["episode_id"] == "0"
+            and ep["success"] == info["success"]
+            and dataset.meta.tasks[ep["task_index"]]["prompt"] == info["prompt"], "Metadata mismatch")
+    require(info["joints"] == sim.RIGHT_JOINTS and info["actuators"] == sim.RIGHT_MOTORS,
+            "Incorrect right arm mapping")
+    n = info["final_step"]
+    dt = info["dt_s"]
+    require(n > 0 and np.isclose(n*dt, info["final_time_s"]), "Unexpected duration")
+    np.testing.assert_array_equal(log["sim_step"], np.arange(n+1))
+    steps = log["rgb_step"]
+    np.testing.assert_array_equal(steps, np.r_[0:n:info["camera"]["stride"], n])
+    obs = dataset.load_obs(ep)
+    q, v = obs["arms/right/qpos"], obs["arms/right/qvel"]
+    a = dataset.load_action(ep)["arms/right/qpos"]
+    channels = [f"joint{i}" for i in range(1,8)] + ["gripper"]
+
+    def unix(stamps):
+        require(np.isfinite(stamps).all() and (np.diff(stamps)>0).all(), "Bad monotonic time")
+        return info["unix_start_ns"] + np.rint((stamps-info["monotonic_start_s"])*1e9).astype("int64")
+
+    to, ta, tr = [unix(log[k]) for k in ("t_obs", "t_action", "t_rgb")]
+    for name, df, times, rows in (("qpos",q,to,n+1), ("qvel",v,to,n+1), ("ctrl",a,ta,n)):
+        require(df.shape == (rows,8) and list(df.columns) == channels, f"{name} channels")
+        require(df.values.dtype == np.float32 and np.isfinite(df.values).all(), f"{name} values")
+        require(df.index.dtype == np.dtype("datetime64[ns]") and (np.diff(df.index.asi8)>0).all(),
+                f"{name} timestamps")
+        np.testing.assert_array_equal(df.index.asi8, times)
+    np.testing.assert_array_equal(a.values, log["ctrl64"].astype("float32"))
+    limits = np.asarray(info["controller"]["limits"])
+    require(((limits[:,0] <= log["ctrl64"]) & (log["ctrl64"] <= limits[:,1])).all(), "Ctrl limits")
+    require(((to[:-1] <= ta) & (ta < to[1:])).all(), "Observation/action order")
+    require((ta[steps[:-1]] <= tr[:-1]).all() and (tr[:-1] < to[steps[:-1]+1]).all()
+            and to[-1] <= tr[-1] <= info["unix_end_ns"], "Frame outside physics step")
+    frames = list(dataset.load_camera("scene",ep).frames())
+    require(len(frames) == len(steps) == len(tr) == info["images"], "Image count")
+    np.testing.assert_array_equal([int(f.path.stem) for f in frames], tr)
+    selected = (0, len(frames)//2, len(frames)-1)
+    canvas = Image.new("RGB",(1020,556),"#102236")
+    draw = ImageDraw.Draw(canvas)
+    white, cyan, orange = "#f0f5ff", "#53e3c2", "#ffae62"
+    def label(x,y,text,color=white,size=15):
+        draw.text((x,y),text,font=ImageFont.truetype("DejaVuSans.ttf",size),fill=color)
+
+    label(14,10,"OpenArm   /   Episode 0     •     MuJoCo     /     "+info["method"],cyan,19)
+    for i, frame in enumerate(frames):
+        with frame.open_image() as image:
+            require(image.mode == "RGB" and image.size == (320,180)
+                    and np.ptp(np.asarray(image)) > 0, f"Invalid RGB {i}")
+            if i not in selected:
+                continue
+            k = steps[i]
+            x = 10+340*selected.index(i)
+            canvas.paste(image,(x,46))
+            label(x,237,f"RGB {i}   /   step {k}   /   {k*dt:.3f} s")
+            label(x,262,f"Gripper qpos   {q.iloc[k,-1]:.5f} rad",cyan)
+            label(x,284,f"Action              {a.iloc[k,-1]:.5f} rad" if k<n else "Kết thúc • không có lệnh mới",orange)
+            print(f"RGB[{i}] step={k} sim={k*dt:.3f}s Unix ns obs/action/rgb:",
+                  to[k], ta[k] if k<n else None, tr[i])
+            print("qpos",q.values[k].round(6),"qvel",v.values[k].round(6),
+                  "action",a.values[k].round(6) if k<n else None)
+    close = next((k for k,phase in info["phases"] if phase=="close"),None)
+    if close is not None and close+1<n:
+        end = min(n-1,close+round(.6/dt))
+        label(15,320,"Pha đóng kẹp   /   Góc (rad)")
+        label(590,320,"qpos đo được",cyan)
+        label(784,320,"action đã áp dụng",orange)
+        for val in (0,-.2,-.4,-.6):
+            y = 357-240*val
+            label(14,y-8,f"{val:.1f}",size=13)
+            draw.line((66,y,983,y),fill="#36536a")
+        for df,color in ((a,orange),(q,cyan)):
+            draw.line([(66+917*(k-close)/(end-close),357-240*float(df.iloc[k,-1]))
+                       for k in range(close,end+1)],fill=color,width=3)
+        for k in np.linspace(close,end,7,dtype=int):
+            label(47+917*(k-close)/(end-close),514,f"{k*dt:.2f} s",size=13)
+        for k in range(close,min(end,close+round(.25/dt))+1,round(.1/dt)):
+            print(f"step={k} gripper qpos={q.iloc[k,-1]:.6f} ctrl={a.iloc[k,-1]:.6f}")
+    canvas.save(folder/"preview.png")
+    print(f"PASS {folder.name} state={q.shape} action={a.shape} RGB={len(frames)}x180x320x3",
+          "max ctrl quantization (rad)", np.max(np.abs(a.values-log["ctrl64"])))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--viewer", action="store_true")
+    mode.add_argument("--inspect", type=Path, metavar="TRIAL", help="Check an existing trial folder")
+    args = parser.parse_args()
+    if args.inspect is not None:
+        inspect_episode(args.inspect)
+        return
+    model, data = sim.load_home(tabletop=True)
+    folder = ROOT / f"scripted-{time.time_ns()}"
+    with mujoco.Renderer(model, height=180, width=320) as renderer:
+        trial = Episode(model, renderer, folder)
+        if args.viewer:
+            from mujoco import viewer
+            import threading
+            before = set(threading.enumerate())
+            trial.window = viewer.launch_passive(model, trial.render_data, show_left_ui=False, show_right_ui=False)
+            threads = set(threading.enumerate()) - before
+            with trial.window.lock():
+                sim.scene_camera(trial.window.cam)
+                trial.window.cam.distance = .92
+        failure = None
+        try:
+            sim.run_pick(model, data, recorder=trial)
+        except (Exception, KeyboardInterrupt) as exc:
+            failure = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            if trial.window is not None:
+                trial.window.close()
+                for thread in threads:
+                    thread.join(timeout=3)
+            if hasattr(trial, "info"):
+                trial.finish(data, failure)
+
+
+if __name__ == "__main__":
+    main()

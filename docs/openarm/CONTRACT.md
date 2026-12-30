@@ -63,13 +63,31 @@ from tools.openarm.interfaces import RobotSample
 
 sample = RobotSample(
     episode_id="synthetic", sim_step=0,
-    t_obs=12.40, t_rgb=12.41, t_action=12.42,
+    t_obs=12.40, t_rgb=12.43, t_action=12.42,
     qpos=np.zeros(8), qvel=np.zeros(8), action=np.zeros(8),
     rgb=np.zeros((2, 3, 3), dtype=np.uint8),
 )
 ```
 
 Khi tích hợp, lưu liên kết giữa lệnh được áp dụng và mẫu tay nguồn theo mã lượt và bước vật lý. Nếu lệnh ở 12,42 s dùng mẫu tay nhận lúc 12,40 s thì độ trễ là 20 ms. Với lệnh giữ do mất dấu, đánh dấu trạng thái giữ riêng. Cần xác nhận điểm đại diện bàn tay, ngưỡng tin cậy từng tracker, thời hạn mẫu, tên và đơn vị kênh kẹp trước khi ghi chính thức.
+
+### Ánh xạ RobotSample sang OpenArm Dataset 0.4.0
+
+Quy ước cho bộ ghi MuJoCo, đối chiếu [gói 0.4.0](https://pypi.org/project/openarm-dataset/0.4.0/). Dùng metadata.yaml ở gốc. Mỗi đường dẫn dưới đây thuộc episodes/<id>/ với ID số. Giữ nguyên RobotSample trong bộ nhớ.
+
+| Dữ liệu đích | Nguồn và thời điểm |
+|---|---|
+| obs/arms/right/state.parquet | timestamp từ t_obs, qpos và qvel đo trước lệnh |
+| action/arms/right/state.parquet | timestamp từ t_action, cột qpos lấy từ action đã ghi vào ctrl sau IK, bù và giới hạn |
+| cameras/scene/<timestamp>.jpeg | Ảnh RGB MuJoCo 320×180, tên file dùng t_rgb đổi sang Unix ns |
+
+Mỗi vector lưu thành danh sách 8 float32 theo thứ tự J1–J7, finger1. Trong bộ nhớ dùng float64. Tra theo RIGHT_JOINTS, RIGHT_MOTORS và kiểm tra liên kết actuator với joint. Kênh cuối dùng rad hoặc rad/s của ngón 1. Không ghi grip chuẩn hóa thay góc, không tạo qtorque giả.
+
+Bắt đầu tại sim_step 0 sau reset, trước mọi bước chuẩn bị. Tại bước k, sao chép qpos và qvel, đặt hoặc áp lại ctrl và chép lệnh thực, cập nhật FK trên bản sao và render nếu đến lịch ảnh, cuối cùng mới mj_step. Không tiến vật lý giữa quan sát và ảnh cùng bước. Ghi trạng thái và lệnh từng bước 1 ms kể cả khi giữ lệnh. Ghi ảnh mỗi 100 bước (10 Hz mô phỏng) và tại trạng thái cuối, không tạo action tương lai cho trạng thái kết thúc.
+
+Parquet dùng timestamp[ns]. Lấy cặp mốc Unix và monotonic tại đầu lượt, đổi từng thời điểm bằng Unix₀ + (monotonic − monotonic₀) theo ns. Lưu riêng bảng liên kết theo episode_id, sim_step, thời gian mô phỏng và các mốc monotonic gốc ngoài schema chuẩn. Tần số theo thời gian mô phỏng có thể khác tốc độ máy khi render. Không ghép ảnh theo số dòng hoặc suy bước vật lý từ đồng hồ máy.
+
+Trong mỗi thư mục lượt thử, dataset/ chứa dữ liệu chuẩn. Tệp 0.json lưu cấu hình, trạng thái mjSTATE_INTEGRATION sau reset, đồng hồ, các pha, kết quả và lý do lỗi của episode 0. Tệp 0.npz lưu sim_step và t_obs dài N+1, t_action và ctrl64 dài N, rgb_step và t_rgb theo ảnh. Tính thời gian mô phỏng bằng sim_step × dt_s. Mỗi lần chạy có trial_id riêng.
 
 ## Kiểm thử và nghiên cứu
 - Kịch bản → bàn phím → mimic. Hai cách tracking là MediaPipe + depth và AprilTag có hiệu chuẩn lệch tới cùng điểm bàn tay. Cố định cách nhận chụm ngón, đường đi và điều kiện. Ghi số lần, sai số 3D tại điểm chuẩn độc lập, độ rung, tỷ lệ mất dấu, độ trễ nhận frame tới áp lệnh, sai số IK và pha lỗi. Dùng mm, ms, trung vị và p95. Tách dữ liệu thử khỏi đợt chính thức.

@@ -388,6 +388,30 @@ Với HandCommand giả lập, mỗi 100 bước vật lý ghi một RobotSample
 
 Ở 320×180, tắt bóng đổ giảm p95 từ quan sát đến hoàn tất RGB từ 143,54 xuống 52,18 ms trong hai lượt thử EGL. Tốc độ trung bình đạt thời gian thực nhưng từng lần render vẫn có thể kéo dài hơn chu kỳ phát lệnh 33,3 ms. Chưa đo trễ camera thực.
 
+### Từ mẫu rời đến dữ liệu theo bước vật lý
+
+Hai bản ghi thử 105 và 60 mẫu bắt đầu lần lượt ở bước 3.000 và 14.237. Khoảng cách lớn nhất giữa hai mẫu là 100 và 15.195 bước. Vì mỗi bước dài 1 ms, các mẫu này không chứa đủ lịch sử điều khiển từ reset. Thiết kế tiếp theo giữ lệnh từng bước và gắn ảnh với chỉ số bước độc lập với tốc độ render.
+
+Thử ghi rồi đọc trong bộ nhớ với PyArrow 21.0.0 cho cả 165 mẫu cho thấy sai lệch tuyệt đối lớn nhất khi chuyển float64 sang float32 dưới 6 × 10⁻⁸ rad cho qpos và action, dưới 1,6 × 10⁻⁷ rad/s cho qvel. Phép thử chỉ kiểm tra ba vector. Metadata, timestamp Unix và ảnh JPEG của một episode đầy đủ còn cần kiểm chứng riêng.
+
+### Ghi trọn lượt gắp–đặt từ reset
+
+Bộ ghi sử dụng kịch bản chín pha trên Pedestal và kiểm tra ổn định thêm 2 s. Mỗi lần áp lệnh đưa hệ từ trạng thái k sang k + 1. Vì vậy sau 12.620 bước 1 ms có 12.621 trạng thái, gồm cả trạng thái ban đầu và cuối. Bộ ghi tạo 127 ảnh từ bước 0 đến 12.600 cách nhau 100 bước và một ảnh cuối ở bước 12.620. Ảnh lấy từ bản sao trạng thái MuJoCo nhằm tránh ảnh hưởng đến động lực học.
+
+Trong lượt scripted-1798602226259828520, đáy hộp cao hơn bàn 114,282 mm cuối pha nâng và 114,373 mm cuối pha vận chuyển. Hộp được nhả hoàn toàn, nằm trong đích với khoảng dư 28,580 mm và đạt tiêu chí ổn định. Đây là một lượt thử bộ ghi bằng kịch bản. Kết quả đọc lại bằng OpenArm Dataset 0.4.0 khớp số đếm khi ghi.
+
+### Đối chiếu ảnh và lệnh theo bước vật lý
+
+Bộ đọc kiểm tra thứ tự J1–J7 rồi kẹp trong ba bảng dữ liệu logic, đối chiếu timestamp Unix với đồng hồ monotonic đã lưu và giải mã 128 ảnh RGB 320 × 180. Tại mỗi bước có ảnh và lệnh, thời điểm hoàn tất ảnh nằm sau khi ghi lệnh và trước khi đọc trạng thái bước kế tiếp. Sai lệch tuyệt đối lớn nhất giữa action trong Parquet và bản float64 là 5,96 × 10⁻⁸ rad. Sau khi đổi bản gốc sang float32, mọi giá trị khớp.
+
+| Ảnh | Bước | Thời gian mô phỏng (s) | Kẹp đo (rad) | Lệnh (rad) | Quan sát |
+|---|---:|---:|---:|---:|---|
+| 0 | 0 | 0,000 | 0,000000 | −0,000006 | Bắt đầu mở sau reset |
+| 64 | 6400 | 6,400 | −0,321499 | 0,000000 | Đang vận chuyển hộp |
+| 127 | 12620 | 12,620 | −0,507220 | Không có | Hộp trong đích, tay đã rút |
+
+Trong pha đóng, từ bước 3700 đến 3800, lệnh thay đổi từ −0,456433 lên −0,329339 rad, trong khi góc đo tăng từ −0,496588 lên −0,441475 rad. Kẹp đang tiến về mục tiêu. Khi giữ hộp ở bước 6400, vật cản hai má tiếp tục khép. Chênh lệch lúc này phù hợp với tiếp xúc đã ghi nhận trong pha vận chuyển. Đọc lại xác nhận cấu trúc và thời gian của bản ghi, chưa chứng minh khả năng tái hiện quỹ đạo bằng action.
+
 ### Phân tích lại bản ghi 105 mẫu
 
 Bản ghi dùng bước vật lý 1 ms. Mẫu đầu ở bước 3000 sau khi cảnh ổn định và kẹp tới mốc. Mẫu cuối ở bước 13400. Khoảng cách giữa hai mẫu liên tiếp đúng 100 bước, tương ứng 10 Hz trong thời gian mô phỏng. Mỗi hàng chứa tám kênh theo thứ tự J1–J7 phải rồi khớp kẹp thứ nhất. Tệp lưu cả tên khớp và actuator để đối chiếu với model.

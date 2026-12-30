@@ -1,5 +1,13 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 12 · Bước 3/3 · Đã ghi và đọc lại một episode
+
+Đã đối chiếu schema openarm-dataset 0.4.0 từ mã nguồn PyPI với RobotSample và SampleWriter. Ở bước 1 gói chưa cài trong .venv. Đã kiểm tra trên V2 Pedestal, qpos/qvel 9–16, ctrl 8–15 theo thứ tự J1–J7 rồi finger1. Xem CONTRACT.md cho ánh xạ và đồng hồ. Chạy từ gốc repo `.venv/bin/python tools/openarm/view_pedestal.py --inspect-mimic` và thay cờ bằng `--inspect-webcam`. Hai bản thử cũ đạt 105/105 và 60/60 nhưng bắt đầu ở bước 3000 và 14237. Đã thử chuyển ba vector sang Parquet float32 trong RAM với PyArrow 21.0.0.
+
+**Bước 2.** Đã cài `.venv/bin/python -m pip install openarm-dataset==0.4.0`, pip check đạt. Từ gốc repo chạy `.venv/bin/python tools/openarm/record_episode.py --viewer`. Mỗi lần tạo thư mục riêng. Bản ghi `results/day12/scripted-1798602226259828520/dataset`, episode 0, tệp phụ 0.json và 0.npz ở thư mục cha. Nguồn kịch bản Day 09, không tính demo chính thức. Bộ ghi báo 12,620 s từ reset, 12.621 trạng thái, 12.620 lệnh, 128 JPEG. Đạt 1/1, đáy hộp nâng 114,282 mm, dư biên đích 28,580 mm, ổn định 2 s. Không có lượt hỏng. 26 test hiện có đạt.
+
+**Bước 3.** Từ gốc repo chạy `.venv/bin/python tools/openarm/record_episode.py --inspect results/day12/scripted-1798602226259828520`. Xem `preview.png` tại thư mục lượt thử. SDK 0.4.0 đọc đủ qpos, qvel (12.621 × 8), action (12.620 × 8), 128 ảnh RGB 320 × 180. Kênh J1–J7 rồi kẹp, timestamp tăng nghiêm ngặt trong từng luồng và khớp log bước. Đã xem RGB 0/64/127 tại bước 0/6400/12620. Bước 3800 đo −0,441475 rad khi lệnh kẹp là −0,329339 rad. Không thấy lỗi đồng bộ. Cảnh báo MuJoCo về prefix rỗng khi dựng cảnh vẫn còn. Chưa chạy CLI validator, replay hoặc chuyển LeRobot. Đây là lần thử kịch bản, không tính vào demo mimic.
+
 ## Day 11 · Kiểm tra nguồn HandCommand · Bước 3/3
 
 Theo phạm vi Nhất chọn, ưu tiên kiểm tra nguồn RGB-D. Ubuntu 24.04.5, Python 3.12.3. `lsusb` chỉ thấy webcam Sonix trong nhóm camera. `PYTHONPATH=.venv/vision .venv/bin/python -c 'import pyrealsense2 as rs; print(len(rs.context().query_devices()))'` trả 0. Chưa tìm thấy bản ghi RGB-D phù hợp trong dự án, Downloads và Videos. Chưa đo được alignment, timestamp cặp màu–depth, đơn vị depth hoặc nội tại D415.
