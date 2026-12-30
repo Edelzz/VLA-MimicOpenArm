@@ -1,5 +1,17 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 11 · Kiểm tra nguồn HandCommand · Bước 3/3
+
+Theo phạm vi Nhất chọn, ưu tiên kiểm tra nguồn RGB-D. Ubuntu 24.04.5, Python 3.12.3. `lsusb` chỉ thấy webcam Sonix trong nhóm camera. `PYTHONPATH=.venv/vision .venv/bin/python -c 'import pyrealsense2 as rs; print(len(rs.context().query_devices()))'` trả 0. Chưa tìm thấy bản ghi RGB-D phù hợp trong dự án, Downloads và Videos. Chưa đo được alignment, timestamp cặp màu–depth, đơn vị depth hoặc nội tại D415.
+
+Từ gốc repo chạy `.venv/bin/python tools/openarm/vision.py --source webcam --commands --seconds 30`. Nguồn mediapipe_plane, 900 frame trong 30,006 s, 29,96 FPS, 869 frame có 21 landmark, 31 không thấy tay. Có cả grip 0 và 1, 708 cập nhật, 22 cắt biên, 6 đặt mốc, 186 giữ. Không lưu ảnh. `.venv/bin/python tools/openarm/view_pedestal.py --check-stream` đạt 9/9 mẫu synthetic, không chạy IK.
+
+**Bước 2.** Chạy lại cùng lệnh webcam với hiển thị valid và grip. 885 frame trong 30,004 s, 29,46 FPS, 874 frame có landmark, 280 mẫu invalid/HOLD, 7 đặt mốc, 598 cập nhật với cả hai lệnh kẹp. Chưa tách nguyên nhân 269 mẫu có landmark nhưng không hợp lệ. Không lưu ảnh. `.venv/bin/python -m unittest discover -s tests` đạt 25/25 gồm XYZ và mất depth giả lập. Nhánh `.venv/bin/python tools/openarm/vision.py --source d415 --commands --seconds 30` chưa thử trên phần cứng.
+
+**Bước 3.** Từ gốc repo chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-mimic` (305 mẫu giả lập, áp 299, đạt) và `.venv/bin/python tools/openarm/view_pedestal.py --webcam`. Trong 60 s, nguồn mediapipe_plane đạt 24,32 Hz, vật lý 1.000 Hz. 1.007 lệnh áp dụng gồm 730 mở, 277 đóng, 141 lần cắt biên. 433 HOLD và 19 ANCHOR giữ nguyên đích và ctrl. Nâng trên mặt phẳng ảo 157,78 mm cho đích nâng 78,89 mm. Khe kẹp xấp xỉ 0–138,56 mm. Nhất đã xác nhận trên viewer rằng tay phải nâng theo tay người, kẹp đóng mở đúng cử chỉ và đầu kẹp giữ vị trí khi tay ra khỏi khung hình.
+
+`.venv/bin/python -m unittest discover -s tests` đạt 26/26. Test RGB-D giả lập qua SDK → HandCommand → IK → actuator xác nhận giữ lệnh khi thiếu depth, đặt lại mốc và giữ lệnh trái ở home. Chưa có D415, chưa kiểm tra độ sâu thực. Không ghi episode.
+
 ## Day 10 · Webcam 3/3 bước, giả lập 3/3 bước
 
 ### Webcam · Bước 1 · HandCommand hai trục và kẹp

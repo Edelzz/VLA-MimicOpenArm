@@ -62,6 +62,7 @@ def camera(source, index=0):
             return (np.asanyarray(color.get_data()).copy(),
                     np.asanyarray(depth.get_data()).astype(np.float32) * scale, stamp)
 
+        read.intrinsics = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
         yield read
     finally:
         pipe.stop()
@@ -511,7 +512,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=20.)
     modes = parser.add_mutually_exclusive_group()
     parser.add_argument("--short-sweep", action="store_true", help="Reduce filter test motion to 9% per side")
-    modes.add_argument("--commands", action="store_true", help="Preview webcam HandCommand and planar targets")
+    modes.add_argument("--commands", action="store_true", help="Preview HandCommand from webcam or D415")
     modes.add_argument("--pinch", action="store_true", help="Calibrate and test pinch gestures")
     modes.add_argument("--compare", choices=("hand","tag"), help="Two guided 2D tracking trials")
     modes.add_argument("--filter-test", action="store_true", help="Compare raw and filtered ID 0")
@@ -527,10 +528,11 @@ def main():
     preview_commands = None
     if args.commands:
         if __package__:
-            from .webcam_input import CommandPreview
+            from .webcam_input import CommandPreview, RGBDInput
         else:
-            from webcam_input import CommandPreview
-        preview_commands = CommandPreview(args.index)
+            from webcam_input import CommandPreview, RGBDInput
+        if args.source == "webcam":
+            preview_commands = CommandPreview(args.index)
         args.hands = True
     pinch = None
     if args.pinch:
@@ -576,7 +578,7 @@ def main():
         else:
             tag = PalmTag(path, relative=True)
     board = BoardCalibration() if args.calibrate else None
-    if (args.hands or tag or pair or args.calibrate) and args.source != "webcam":
+    if (args.hands or tag or pair or args.calibrate) and args.source != "webcam" and not args.commands:
         parser.error("Tracking requires --source webcam")
     if not 0 < args.seconds <= 300:
         parser.error("Use a duration in (0, 300] seconds")
@@ -586,6 +588,10 @@ def main():
     visible = False
     try:
         with (hand_tracker() if args.hands else nullcontext()) as detect, camera(args.source, args.index) as read:
+            rgbd = None
+            if args.commands and args.source == "d415":
+                thresholds = Path(__file__).resolve().parents[2] / "results/day09/pinch.json"
+                rgbd = RGBDInput(thresholds, read.intrinsics)
             for _ in range(5):
                 read()
             while True:
@@ -622,6 +628,13 @@ def main():
                     points = detect(image, stamp)
                     output, count = image, None
                     draw_hand(output, points)
+                    if rgbd is not None:
+                        cmd = rgbd.command(points, stamp, depth)
+                        xyz = np.round(cmd.xyz_camera_m, 3) if cmd.valid else "missing"
+                        cv2.putText(output, f"XYZ(m) {xyz} grip={cmd.grip} valid={cmd.valid}",
+                                    (8,60), cv2.FONT_HERSHEY_SIMPLEX, .54, (0,225,255), 2)
+                        if len(stamps) % 30 == 0:
+                            print(cmd, flush=True)
                     if preview_commands:
                         preview_commands.update(output, points, stamp)
                     if pinch:
@@ -715,7 +728,7 @@ def main():
         print(f"21 landmarks={detected} no hand={len(stamps)-detected}")
     if missing:
         print(f"Center ROI 80x80 mean invalid={np.mean(missing):.1f}/6400 ({np.mean(missing)/64:.2f}%)")
-    else:
+    elif args.source == "webcam":
         print("RGB only. Depth unavailable.")
 
 

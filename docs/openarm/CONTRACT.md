@@ -30,6 +30,10 @@ Nguồn `mediapipe_plane` dùng tâm 5 landmark 0, 5, 9, 13, 17 đã chiếu qua
 
 Với nguồn này, `confidence` là cờ chất lượng nhị phân (1 khi đủ điều kiện, 0 khi thiếu), không phải xác suất do MediaPipe trả về. Từ chối mẫu khi mất tay, điểm cần thiết ra ngoài ảnh, bề rộng lòng bàn tay dưới 25 px hoặc chưa xác định trạng thái chụm. Bản thử dùng tuổi tối đa 0,2 s và ngưỡng chất lượng 0,7. Mẫu đầu sau mất dấu đặt lại mốc và giữ kẹp. Dấu thời gian lấy từ đồng hồ monotonic ngay khi đọc frame xong.
 
+### RGB-D căn theo ảnh màu
+
+Nguồn `mediapipe_d415` dùng cùng tâm tay, kiểm tra landmark và confidence nhị phân như webcam. Tại tâm làm tròn đến pixel, lấy trung vị cửa sổ 5×5 nếu có ít nhất 13 giá trị hữu hạn dương theo mét. Dùng nội tại ảnh màu và RealSense SDK để chuyển pixel tâm cùng độ sâu sang XYZ, sau đó lọc One Euro. Thiếu depth, sai kích thước hoặc mất tay trả `valid=False`, `confidence=0`, XYZ và grip bằng `None`. Không thay depth thiếu bằng Z ảo. Thử nghiệm với nội tại và depth tạo sẵn dùng `tracker="synthetic"`. Chưa kiểm chứng trên D415 thật.
+
 ## B · Robotics → A · Bộ ghi
 
 `RobotSample` chứa bản sao dữ liệu tại bước vật lý `sim_step` (int từ 0) của lượt `episode_id` (str). Ba vector NumPy float64 có 8 phần tử theo thứ tự khớp phải 1–7 rồi kẹp. Ghi tên và đơn vị thực theo model trong cấu hình lượt.

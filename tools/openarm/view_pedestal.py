@@ -1398,6 +1398,7 @@ def run_webcam(model, data, window, writer=None):
     worker = threading.Thread(target=webcam_worker, args=(latest, stop, errors, status), daemon=True)
     stats = Counter()
     timings, measured = [], []
+    max_lift = None
     start = None
     tick = 0
     dt = model.opt.timestep
@@ -1421,7 +1422,17 @@ def run_webcam(model, data, window, writer=None):
                 if record:
                     mujoco.mj_forward(model, data)
                     writer.observe(data, round(data.time / dt))
+                previous = stream.target
+                previous_ctrl = data.ctrl.copy()
                 state, applied = apply_webcam(model, data, stream, cmd, arrival)
+                if applied is None:
+                    if stream.target is not previous or not np.array_equal(data.ctrl, previous_ctrl):
+                        raise RuntimeError("Target or actuator changed during hold/reanchor")
+                elif state == "TRACK":
+                    rise = stream.mapping["hand_reference_m"][1] - cmd.xyz_camera_m[1]
+                    dz = stream.target.xyz_robot_m[2] - stream.mapping["gripper_reference_m"][2]
+                    if rise > 0 and (max_lift is None or rise > max_lift[0]):
+                        max_lift = (rise, dz)
                 stats[state] += 1
                 if applied is not None:
                     if record:
@@ -1467,6 +1478,8 @@ def run_webcam(model, data, window, writer=None):
     elapsed = end-start
     received = sum(stats[k] for k in ("TRACK","LIMIT","HOLD","ANCHOR","STALE","IK_FAIL"))
     print("mediapipe_plane", dict(stats))
+    if max_lift is not None:
+        print("Largest unclipped lift (mm), virtual hand / target", np.array(max_lift)*1000)
     print(f"wall={elapsed:.3f}s rx={received/elapsed:.2f}Hz physics={tick/elapsed:.1f}Hz RTF={tick*dt/elapsed:.3f}")
     print("ms [receiver, frame read] -> ctrl median/p95", np.percentile(timings,[50,95],axis=0)*1000)
     print("FK xyz(m), gap(mm) min/max", np.min(measured,0)[:4], np.max(measured,0)[:4])

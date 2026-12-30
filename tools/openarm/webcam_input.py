@@ -18,6 +18,45 @@ else:
     from retargeting import synthetic_config
 
 
+def valid_ratio(points, size):
+    ratio = pinch_ratio(points)
+    if ratio is not None:
+        selected = points[[0, 4, 5, 8, 9, 13, 17]]
+        if (selected < 0).any() or (selected >= size).any():
+            return None
+    return ratio
+
+
+class RGBDInput:
+    """Use aligned metric depth and the color camera projection only."""
+    def __init__(self, thresholds, intrinsics, *, synthetic=False):
+        import pyrealsense2 as rs
+        self.rs = rs
+        self.intrinsics = intrinsics
+        self.size = (intrinsics.width, intrinsics.height)
+        self.source = "synthetic" if synthetic else "mediapipe_d415"
+        cfg = json.loads(Path(thresholds).read_text())
+        self.pinch = Pinch(cfg["close"], cfg["reopen"])
+        self.filter = OneEuro()
+
+    def command(self, points, stamp, depth_m):
+        ratio = valid_ratio(points, self.size)
+        if ratio is not None and depth_m is not None and depth_m.shape == self.size[::-1]:
+            uv = points[[0, 5, 9, 13, 17]].mean(axis=0)
+            u, v = np.rint(uv).astype(int)
+            roi = depth_m[max(0,v-2):v+3, max(0,u-2):u+3]
+            valid = roi[np.isfinite(roi) & (roi > 0)]
+            if valid.size >= 13:
+                xyz = self.rs.rs2_deproject_pixel_to_point(
+                    self.intrinsics, uv.tolist(), float(np.median(valid)))
+                grip = self.pinch.update(ratio)
+                if grip is not None:
+                    filtered = self.filter.update(xyz, stamp)
+                    return HandCommand(stamp, tuple(filtered.tolist()), grip, True, 1., self.source)
+        self.filter.update(None, stamp)
+        return HandCommand(stamp, None, None, False, 0., self.source)
+
+
 class WebcamInput:
     source = "mediapipe_plane"
 
@@ -33,11 +72,7 @@ class WebcamInput:
     def command(self, points, stamp, size):
         if tuple(size) != self.size:
             raise ValueError("Webcam size differs from calibration")
-        ratio = pinch_ratio(points)
-        if ratio is not None:
-            selected = points[[0, 4, 5, 8, 9, 13, 17]]
-            if (selected < 0).any() or (selected >= size).any():
-                ratio = None
+        ratio = valid_ratio(points, size)
         grip = self.pinch.update(ratio)
         if grip is None:
             self.filter.update(None, stamp)
@@ -64,9 +99,11 @@ class CommandPreview:
         self.positions = []
         self.grips = set()
         self.logged = -1.
+        self.invalid = 0
 
     def update(self, image, points, stamp):
         cmd = self.input.command(points, stamp, image.shape[1::-1])
+        self.invalid += int(not cmd.valid)
         before = self.stream.target
         target = self.stream.update(cmd, time.monotonic())
         if self.stream.holding:
@@ -89,11 +126,11 @@ class CommandPreview:
         cv2.rectangle(image, (0,36), (image.shape[1]-1,99), (32,28,20), -1)
         cv2.putText(image, f"{state}  target(m) {xyz}  grip={target.grip:g}",
                     (8,60), cv2.FONT_HERSHEY_SIMPLEX,.56,(0,225,255),2)
-        cv2.putText(image,"Virtual Z=0.5m | Move, pinch, open, hide, return",
+        cv2.putText(image,f"Virtual Z=0.5m | valid={cmd.valid} | grip={cmd.grip}",
                     (8,89),cv2.FONT_HERSHEY_SIMPLEX,.56,(255,255,255),1)
 
     def report(self):
-        print(f"anchors={self.anchors} hold={self.holds} updates={len(self.positions)} "
+        print(f"invalid={self.invalid} anchors={self.anchors} hold={self.holds} updates={len(self.positions)} "
               f"clipped={self.clips} grips={sorted(self.grips)}")
         if self.positions:
             print("Target range XYZ (m)",np.min(self.positions,0),np.max(self.positions,0))

@@ -493,6 +493,12 @@ Các phép thử dưới đây là đề xuất để hoàn tất nhánh Vision 
 
 ### 7.1. Phương án mở rộng khi có camera RGB-D
 
+Khi kiểm tra nguồn, RealSense SDK nhận 0 thiết bị. Webcam Sonix ở 640×480 có thông số nội tại từ hiệu chuẩn trước đó (fx, fy) = (652,95, 650,82) px và (cx, cy) = (311,60, 254,20) px. MediaPipe nhận đủ 21 điểm trên 869/900 frame (96,56%) và xuất được cả hai trạng thái kẹp. Tỷ lệ này mô tả số frame có phát hiện, chưa đo độ chính xác cử chỉ. Z = 0,5 m là giả định của phép chiếu. Chín mẫu giả lập kiểm tra giao diện XYZ và kẹp độc lập với webcam.
+
+Kiểm thử với nội tại giả lập fx = fy = 500 px, tâm ảnh (320, 240) và depth trung vị 0,5 m cho XYZ (0,04, −0,02, 0,50) m tại pixel (360, 220). Dịch lên 80 px cho Y giảm 0,08 m. Một pixel nhiễu 4 m tại tâm không làm đổi trung vị. Khi chỉ còn 12/25 pixel hợp lệ, mẫu bị loại. Phép thử dùng RealSense SDK với dữ liệu tạo sẵn, chưa đo sai số thiết bị.
+
+Trong lượt webcam riêng, 874/885 frame có landmark nhưng chỉ 605 mẫu hợp lệ, gồm 7 lần đặt mốc và 598 cập nhật. Có 11 frame mất tay và 269 frame có landmark nhưng không qua điều kiện đầu vào. Cần đếm riêng lý do loại trước khi điều chỉnh ngưỡng.
+
 Căn ảnh độ sâu theo ảnh màu và ghi rõ độ phân giải, thông số nội tại, đơn vị depth, FPS quan sát được và tỷ lệ pixel thiếu độ sâu trong vùng tay. Với MediaPipe, chọn trước một định nghĩa tâm lòng bàn tay dùng nhất quán giữa các lượt. Lấy trung vị độ sâu hợp lệ quanh điểm đó và loại mẫu nếu vùng đo không đủ dữ liệu. Với AprilTag, đo kích thước thẻ và phần lệch từ tâm thẻ đến cùng điểm đại diện. Khi xoay cổ tay, phải xoay cả vector lệch này. Nếu bỏ qua, hai phương pháp có thể cho kết quả khác nhau ngay cả khi cùng đo đúng vị trí riêng của chúng.
 
 Đặt các điểm chuẩn trên bàn và đo thêm ở nhiều độ cao. Dùng một tập để xác định phép đổi hệ trục và một tập riêng để đánh giá. Báo khoảng cách Euclid giữa vị trí ước lượng và vị trí chuẩn bằng mm trước khi nhân tỷ lệ điều khiển. Khi đánh giá robot, đối chiếu FK với đích đã nhân tỷ lệ. Cách tách này tránh quy sai số do chủ đích thu nhỏ chuyển động cho camera.
@@ -540,6 +546,12 @@ Trong 60 s, bộ điều khiển lấy mẫu mới nhất từ webcam ở 24,98 
 Hai phép đo thời gian dùng cùng đồng hồ monotonic trên laptop, chưa bao gồm thời gian từ lúc cảm biến phơi sáng đến lúc đọc frame hoặc thời gian cơ cấu đáp ứng. Sai số FK lấy theo nhịp hiển thị, gồm cả lúc giữ đích. X đích cố định 320 mm nhưng X đo được từ 304,87 đến 327,91 mm. Ràng buộc đích chỉ tác động lên lệnh, còn vị trí thực phụ thuộc chuyển động các khớp trong mô phỏng. Sai số này không đánh giá độ chính xác định vị tay bằng webcam.
 
 Có 612 lệnh đóng và 205 lệnh mở. Khe kẹp đo được từ xấp xỉ 0 đến 138,63 mm. Các số đếm bao gồm lệnh lặp lại cùng trạng thái. Lượt này kiểm tra phản hồi hai trục và kẹp, chưa đánh giá gắp vật hay ghi RobotSample từ webcam.
+
+Khi quan sát trực tiếp trong MuJoCo, người điều khiển xác nhận tay phải nâng theo chuyển động bàn tay, kẹp đóng khi chụm ngón và mở khi tách ngón. Khi bàn tay ra khỏi khung hình webcam, đầu kẹp giữ vị trí theo quan sát.
+
+Trong lần kiểm tra lại 60 s với webcam, 433 mẫu giữ đích và 19 mẫu đặt mốc đều giữ nguyên lệnh actuator. Lần nâng lớn nhất chưa cắt biên đạt 157,78 mm trên mặt phẳng ảo và 78,89 mm ở đích. Kết quả xác nhận tỷ lệ 0,5, chưa cho biết quãng đường thực của bàn tay. Sai số FK trung vị và phân vị 95% lần lượt là 0,92 và 5,39 mm. Độ trễ từ đọc frame đến ghi ctrl tương ứng là 42,04 và 59,45 ms.
+
+Để kiểm tra riêng luồng RGB-D, thử nghiệm tạo landmark và depth giả lập ở 10 Hz. Tại Z camera 0,5 m và fy = 500 px, nâng 40 pixel tương ứng 40 mm. Z đích tăng từ 409,89 lên 429,89 mm, FK đo 430,30 mm. Khe kẹp khi mở vượt 130 mm và khi đóng dưới 1 mm. Khi mất depth, bộ điều khiển giữ lệnh, sau đó đặt mốc lại ở mẫu hợp lệ đầu tiên. Thử nghiệm dùng cùng ánh xạ hai trục với webcam, chưa đánh giá điều khiển theo độ sâu.
 
 ### 7.6. Đồng bộ trạng thái, lệnh và ảnh khi điều khiển bằng webcam
 

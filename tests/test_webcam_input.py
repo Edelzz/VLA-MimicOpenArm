@@ -36,6 +36,83 @@ class WebcamTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             source.command(p,1.2,(800,600))
 
+    def test_synthetic_rgbd(self):
+        import pyrealsense2 as rs
+        from tools.openarm.webcam_input import RGBDInput
+        intr = rs.intrinsics()
+        intr.width, intr.height = 640, 480
+        intr.fx, intr.fy, intr.ppx, intr.ppy = 500., 500., 320., 240.
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = Path(folder)/"pinch.json"
+            cfg.write_text('{"close":0.51,"reopen":0.75}')
+            source = RGBDInput(cfg, intr, synthetic=True)
+        points = np.tile([360.,220.],(21,1))
+        points[5,0] -= 50
+        points[17,0] += 50
+        points[8,0] += 80
+        depth = np.full((480,640), np.nan)
+        depth[218:223,358:363] = .5
+        depth[220,360] = 4.
+        first = source.command(points,1.,depth)
+        self.assertEqual(first.tracker,"synthetic")
+        np.testing.assert_allclose(first.xyz_camera_m,[.04,-.02,.5],atol=1e-6)
+        self.assertEqual(first.grip,1.)
+        for i,(gap,grip) in enumerate([(60,1.),(51,0.),(60,0.),(75,1.)]):
+            points[8,0] = 360+gap
+            self.assertEqual(source.command(points,1.1+i*.1,depth).grip,grip)
+        raised = source.command(points-[0,80],2.,np.roll(depth,-80,axis=0))
+        self.assertAlmostEqual(raised.xyz_camera_m[1]-first.xyz_camera_m[1],-.08)
+        depth[:] = 0
+        depth[218:221,358:362] = .5
+        for hand, frame in [(None,depth),(points,None),(points,depth),(points,depth.T)]:
+            cmd = source.command(hand,3.,frame)
+            self.assertFalse(cmd.valid)
+            self.assertIsNone(cmd.xyz_camera_m)
+            self.assertIsNone(cmd.grip)
+
+    def test_rgbd_to_sim(self):
+        from unittest.mock import patch
+        import pyrealsense2 as rs
+        from tools.openarm import view_pedestal as sim
+        from tools.openarm.webcam_input import RGBDInput
+        intr = rs.intrinsics()
+        intr.width, intr.height = 640, 480
+        intr.fx, intr.fy, intr.ppx, intr.ppy = 500., 500., 320., 240.
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = Path(folder)/"pinch.json"
+            cfg.write_text('{"close":0.51,"reopen":0.75}')
+            source = RGBDInput(cfg, intr, synthetic=True)
+        model, data = sim.load_home(tabletop=True)
+        ref, home, _, left = sim.prepare_mimic(model, data)
+        stream = planar_stream(ref)
+        p = np.tile([320.,240.],(21,1))
+        p[5,0] -= 50
+        p[17,0] += 50
+        def step(t, up, gap, depth, expected):
+            p[8,0] = 320 + gap
+            cmd = source.command(p-[0,up], t, np.full((480,640),depth))
+            previous = data.ctrl.copy()
+            with patch.object(sim.time, "monotonic", return_value=t+.01):
+                state, applied = sim.apply_webcam(model,data,stream,cmd,t+.001)
+            self.assertEqual(state, expected)
+            if applied is None:
+                np.testing.assert_array_equal(data.ctrl, previous)
+            sim.mujoco.mj_step(model,data,nstep=100)
+            sim.mujoco.mj_forward(model,data)
+            np.testing.assert_array_equal(data.ctrl[left],home[left])
+        step(1.,0,90,.5,"ANCHOR")
+        for i in range(1,15):
+            step(1+i*.1,40,90 if i<=7 else 0,.5,"TRACK")
+            if i == 7:
+                self.assertGreater(sim.finger_gap_mm(model,data),130)
+        self.assertLess(sim.finger_gap_mm(model,data),1)
+        self.assertAlmostEqual(stream.target.xyz_robot_m[2]-ref[2],.02,delta=.001)
+        self.assertAlmostEqual(sim.jaw_center(data)[2],ref[2]+.02,delta=.002)
+        print("RGBD synthetic Z ref/target/FK mm", np.round(np.array(
+            [ref[2],stream.target.xyz_robot_m[2],sim.jaw_center(data)[2]])*1000,2))
+        step(2.5,0,90,0,"HOLD")
+        step(2.6,0,90,.5,"ANCHOR")
+
     def test_actuator_hold(self):
         import time
         from unittest.mock import patch
