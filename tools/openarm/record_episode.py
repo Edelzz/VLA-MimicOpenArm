@@ -13,9 +13,10 @@ import yaml
 from PIL import Image
 
 if __package__:
-    from . import view_pedestal as sim
+    from . import view_pedestal as sim, collection
 else:
     import view_pedestal as sim
+    import collection
 
 ROOT = Path(__file__).resolve().parents[2] / "results/day13"
 PROMPT = "Pick up the orange cube with the right gripper and place it inside the green target."
@@ -103,6 +104,7 @@ class PickScore:
 class Episode:
     def __init__(self, model, renderer, folder, window=None, scenario="baseline"):
         self.scenario = scenario
+        self.neutral = np.array(collection.NEUTRAL) if scenario == "webcam_neutral" else None
         self.model = model
         self.window = window
         self.marker = None
@@ -142,11 +144,14 @@ class Episode:
             controller=dict(mode="position", top_down=True, gravity_offset=True,
                             gains=m.actuator_gainprm[self.writer.ids,0].tolist(),
                             limits=m.actuator_ctrlrange[self.writer.ids].tolist()))
-        if self.scenario == "webcam":
+        if self.scenario in ("webcam", "webcam_neutral"):
             self.info.update(method="mediapipe_plane", pilot=True, assisted_phases=["open", "approach"],
                              hand_columns=["sim_step","t_capture_monotonic_s","status","valid","target_grip",
                                            "target_x_m","target_y_m","target_z_m"], hand_events=[],
                              finger_contact_steps=[0, 0, 0])
+        if self.neutral is not None:
+            self.info.update(scene_seed=16001,
+                             assisted_phases=[], setup_phases=["open","neutral"], neutral_m=self.neutral.tolist())
         for name in ("cube_box", "table_top"):
             geom = m.geom(name)
             self.info[name] = dict(half_size=geom.size.tolist(), friction=geom.friction.tolist())
@@ -275,7 +280,7 @@ class Episode:
         write("action", act, qpos=[x[1] for x in self.actions])
         hz = 1/self.dt
         meta = dict(version="0.4.0", location="MuJoCo", operator="Nguyễn Văn Nhất",
-                    operation_type="teleop" if self.scenario == "webcam" else "scripted", tasks=[dict(prompt=PROMPT)],
+                    operation_type="teleop" if self.scenario in ("webcam", "webcam_neutral") else "scripted", tasks=[dict(prompt=PROMPT)],
                     episodes=[dict(id="0", task_index=0, success=success)],
                     equipment=dict(id="OpenArmPedestal", version="2.0",
                                    embodiments=dict(arms=dict(id="OpenArm", version="2.0")),
@@ -396,6 +401,8 @@ def validate_episode(folder):
     print(f"PASS openarm-dataset-validate {version('openarm-dataset')} {folder}")
     info, q, v = inspect_episode(folder, save_preview=False)
     model, data = sim.load_home(tabletop=True)
+    if info.get("scene_seed") is not None:
+        collection.reset(model, data, info["scene_seed"])
     channels = sim.SampleWriter(model, None, None)
     spec = mujoco.mjtState.mjSTATE_INTEGRATION
     initial = np.empty(mujoco.mj_stateSize(model, spec))
@@ -444,6 +451,7 @@ def validate_episode(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--webcam-neutral", action="store_true", help="Day 16 fixed-start webcam pilot, seed 16001")
     mode.add_argument("--webcam", action="store_true", help="Day 15 pilot with live viewer")
     mode.add_argument("--viewer", action="store_true")
     mode.add_argument("--validate", type=Path, metavar="TRIAL", help="Validate dataset and reset without replay")
@@ -458,14 +466,18 @@ def main():
         return
     model, data = sim.load_home(tabletop=True)
     folder = ROOT / f"scripted-{args.scenario}-{time.time_ns()}"
-    if args.webcam:
+    if args.webcam or args.webcam_neutral:
         if args.scenario != "baseline":
             parser.error("Scripted failure scenarios cannot use --webcam")
         folder = ROOT.parent / "day15" / f"webcam-{time.time_ns()}"
         args.scenario = "webcam"
+        if args.webcam_neutral:
+            collection.reset(model, data, 16001)
+            folder = ROOT.parent / "day16" / f"pilot-webcam-{time.time_ns()}"
+            args.scenario = "webcam_neutral"
     with mujoco.Renderer(model, height=180, width=320) as renderer:
         trial = Episode(model, renderer, folder, scenario=args.scenario)
-        if args.viewer or args.webcam:
+        if args.viewer or args.webcam or args.webcam_neutral:
             from mujoco import viewer
             import threading
             before = set(threading.enumerate())
@@ -476,7 +488,7 @@ def main():
                 trial.window.cam.distance = .92
         failure = None
         try:
-            if args.webcam:
+            if args.webcam or args.webcam_neutral:
                 sim.run_webcam(model, data, trial.window, trial=trial)
             else:
                 sim.run_pick(model, data, recorder=trial, scenario=args.scenario)

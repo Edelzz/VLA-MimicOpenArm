@@ -1443,7 +1443,7 @@ def record_samples(model, data, window=None):
     inspect_samples(path)
 
 
-def prepare_mimic(model, data, trial=None):
+def prepare_mimic(model, data, trial=None, neutral=None):
     reset_home(model, data)
     dt = model.opt.timestep
     home = data.ctrl.copy()
@@ -1459,7 +1459,7 @@ def prepare_mimic(model, data, trial=None):
         for _ in range(round(1/dt)):
             trial.advance(data, opening, "open")
     mujoco.mj_forward(model, data)
-    ref = pick_points(data)["1"][1]
+    ref = pick_points(data)["1"][1] if neutral is None else neutral
     approach, _, _ = solve_xyz(model, data, ref, jaws=True, top_down=True)
     if approach is None:
         raise RuntimeError("Approach IK failed")
@@ -1471,7 +1471,7 @@ def prepare_mimic(model, data, trial=None):
             data.ctrl[:] = control
             mujoco.mj_step(model, data)
         else:
-            trial.advance(data, control, "approach")
+            trial.advance(data, control, "approach" if neutral is None else "neutral")
     mujoco.mj_forward(model, data)
     return ref, home, finger, left
 
@@ -1505,8 +1505,11 @@ def run_webcam(model, data, window, writer=None, *, trial=None):
         from webcam_input import planar_stream
         from vision import webcam_worker
 
-    ref, home, _, left = prepare_mimic(model, data, trial)
+    neutral = trial.neutral if trial is not None else None
+    ref, home, _, left = prepare_mimic(model, data, trial, neutral)
     stream = planar_stream(ref)
+    if trial is not None and "motion_scale" in trial.info:
+        stream.mapping["scale"] = trial.info["motion_scale"]
     latest = deque(maxlen=1)
     stop = threading.Event()
     errors = []

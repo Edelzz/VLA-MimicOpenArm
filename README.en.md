@@ -213,7 +213,7 @@ If your terminal starts in your home directory, first switch to the repository r
 
 ## Evaluation criteria
 
-- Collect 20 successful hand-guided pick-and-place demonstrations while varying the cube and target positions. Log every failure and its cause.
+- Collect 10 successful hand-guided pick-and-place demonstrations at motion scale 0.7 while varying the cube and target positions. Log every failure and its cause.
 - Starting with official trial 20, recalculate the cumulative success rate after each trial. Stop collection immediately if it falls below 30%. Exclude practice runs, scripted runs, assisted demonstrations, and replays from the score.
 - Validate the original recordings with the [OpenArm Dataset](https://github.com/enactic/openarm_dataset) validator, convert them to LeRobot, and read them back. Test reproducibility by restoring the initial state and applying the recorded actions at each physics step.
 

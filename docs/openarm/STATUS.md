@@ -1,5 +1,38 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 16 · Hoàn thành 3/3 · Webcam RGB, Motion Scale 0,7
+
+Mục tiêu mới 10 demo thành công. Đã mở bộ đếm riêng tại `results/day16/scale07/official/`. Đã thu đủ 10/10 demo thành công theo bộ chấm. Chương trình tự dừng sau seed 16010. Giữ nguyên 9 lượt scale 0,5 trong `results/day16/official/` (3 đạt, 6 hỏng) để [so sánh theo seed](REPORT.md#so-sánh-motion-scale-trên-cùng-bố-trí). Không cộng các lượt này hoặc pilot vào mục tiêu 10 demo ở scale 0,7. Giữ mọi lượt hỏng của đợt mới. Dừng khi đủ 10 thành công hoặc tỷ lệ dưới 30% từ lượt 20.
+
+Từ gốc repo chạy `.venv/bin/python tools/collect.py --status` để xem, `.venv/bin/python tools/collect.py --count 3` đã dùng để thu 3 lượt mỗi đợt, sau đó dùng `--count 4` cho đợt cuối. Nhật ký cấu hình `results/day16/scale07/preflight.json`. Đã thử 64 reset, 384 phép IK, sai số lớn nhất 0,3654 mm và 33 test đạt. Đã dừng vì đủ 10 demo trước mốc 20 lượt. Không áp dụng quy tắc dừng dưới 30% ở lượt 10.
+
+| Trial | Action | RGB | Nâng (mm) | Dư biên (mm) | Nhãn |
+|---|---:|---:|---:|---:|---|
+| trial-s07-16001 | 31.088 | 312 | 93,51 | 20,91 | Đạt |
+| trial-s07-16002 | 35.308 | 355 | 85,30 | 13,56 | Đạt |
+| trial-s07-16003 | 34.220 | 344 | 90,46 | 19,33 | Đạt |
+| trial-s07-16004 | 34.133 | 343 | 92,27 | 12,45 | Đạt |
+| trial-s07-16005 | 32.255 | 324 | 113,51 | 21,94 | Đạt |
+| trial-s07-16006 | 35.871 | 360 | 112,25 | 25,77 | Đạt |
+| trial-s07-16007 | 31.154 | 313 | 101,14 | 20,77 | Đạt |
+| trial-s07-16008 | 23.858 | 240 | 102,48 | 9,60 | Đạt |
+| trial-s07-16009 | 36.157 | 363 | 112,09 | 20,58 | Đạt |
+| trial-s07-16010 | 27.625 | 278 | 131,06 | 13,23 | Đạt |
+
+Cả mười episode 0 đều ổn định 2 giây mô phỏng. Đã đối chiếu ảnh cuối, scale 0,7, số ảnh và nhãn trong attempt.json, 0.json và metadata.yaml.
+
+**Bước 3.** Đợt scale 0,7 có 10 lượt, 10 thành công, 10 qua openarm-dataset-validate 0.4.0 và 10 replay thành công. Đã ghi valid=true và replay_ok=true trong từng attempt.json. Mỗi lượt có verification.log. Báo cáo replay và quỹ đạo nằm ở `results/day14/<trial_id>/{replay.json,trajectory.csv}`. Lệnh dưới đây chạy lại validator và replay headless từ gốc repo.
+
+```bash
+for trial in results/day16/scale07/official/trial-s07-*; do
+    .venv/bin/python tools/openarm/replay_episode.py "$trial" > "$trial/verification.log" 2>&1 || exit 1
+done
+```
+
+Tổng 321.669 action, 321.679 state và 3.232 ảnh RGB. Cả 10 lượt khớp qpos, qvel ở độ chính xác float32 và toàn bộ mốc chấm. Tâm hộp cuối và độ nâng tối đa lệch 0 mm. Sai số quỹ đạo site RMS 0,00001095 mm, lớn nhất 0,00003512 mm. Chưa chuyển 10 episode này sang LeRobot.
+
+**Đối chiếu scale 0,5.** Đã chạy lại vòng lặp trên với `results/day16/official/trial-16*`. Cả 9 lượt qua validator 0.4.0 và tái hiện đúng kết quả gốc trên tổng cộng 352.747 action. Trong attempt.json, valid và replay_ok đều true cho cả 9 lượt. replay_success chỉ true ở 16002, 16004, 16008. Sáu lỗi trùng bản gốc gồm LIFT_INSUFFICIENT (16001, 16003), NOT_RELEASED (16005, 16009), OUTSIDE_GOAL (16006, 16007). Khớp qpos, qvel ở float32, toàn bộ mốc chấm và sai lệch tâm cuối, độ nâng đều 0 mm. Sai số site RMS 0,00001165 mm, cực đại 0,00003712 mm. Không cộng các lượt này vào mục tiêu scale 0,7.
+
 ## Day 15 · Hoàn thành 3/3 · Ghi thử webcam, ngoài đợt chính thức
 
 Từ gốc repo chạy `.venv/bin/python tools/openarm/view_pedestal.py --check-scene`, sau đó thay cờ bằng `--check-mimic` và `--webcam`. Hai lần reset cho tâm hộp sau 1 s (0,32 / −0,16 / 0,30989224) m, đích (0,32 / −0,32 / 0,28) m. Giả lập đạt 305 mẫu, 299 lần áp lệnh. Không có D415. Webcam Sonix mediapipe_plane 60,002 s, 25,18 Hz, vật lý 1.000 Hz. 725 TRACK đúng dấu và scale, 137 LIMIT, 612 HOLD giữ nguyên đích và ctrl, 37 ANCHOR. 519 lệnh mở, 343 đóng. Sai số FK trung vị 1,096 mm, p95 6,337 mm. Chưa xác định tỷ lệ mất dấu ngoài ý muốn hoặc khả năng gắp liên tục. Nhất đã xác nhận viewer Bước 1.

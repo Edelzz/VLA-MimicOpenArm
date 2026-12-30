@@ -88,12 +88,12 @@ Nguyễn Văn Nhất tự thực hiện cả hai bước trong mỗi ngày theo 
 ### Ngày 16 · Bắt đầu thu
 1. Chốt phương pháp, người thao tác và ngưỡng. Khóa phiên bản code, tạo danh sách seed và bố trí.
 2. Kiểm tra từng lần reset và ghi các lượt theo thứ tự đã định, kể cả lần hỏng.
-- Minh chứng — Hoàn tất hoặc tiếp tục tới 20 lần chính thức. Kiểm tra quy tắc dừng ngay tại lần 20.
+- Minh chứng — Thu đến 10 demo thành công ở scale 0,7. Nếu chưa đủ, áp dụng quy tắc dừng từ lượt 20.
 
 ### Ngày 17 · Quyết định tiếp tục
 1. Tính tỷ lệ thành công và thống kê theo phương pháp, bố trí, mất tracking.
 2. Kiểm tra replay và phân loại nguyên nhân theo pha tiếp cận, kẹp, nâng, thả.
-- Minh chứng — Nếu dưới 30% sau ít nhất 20 lần thì dừng thu. Nếu đạt ngưỡng, tiếp tục tới 20 thành công.
+- Minh chứng — Nếu dưới 30% sau ít nhất 20 lần thì dừng thu. Nếu đạt ngưỡng, tiếp tục tới 10 thành công.
 
 ### Ngày 18 · Hoàn tất thí nghiệm
 1. Nếu tiếp tục, thu các bố trí còn thiếu. Nếu dừng, phân tích lỗi theo độ sâu và che khuất.

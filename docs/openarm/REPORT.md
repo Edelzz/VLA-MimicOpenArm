@@ -668,6 +668,45 @@ Lượt thử `webcam-1798615911729720201` dùng 3 giây mô phỏng đầu đ�
 
 Validator 0.4.0 chấp nhận episode 0 của lượt webcam trên. Replay 35.214 action từ reset tái hiện thành công cùng thời điểm nâng, nhả và ổn định. Sai lệch tâm hộp cuối và độ nâng đều 0 mm. Sai số RMS tại site điều khiển là 0,00001244 mm. LeRobot giữ một mẫu mỗi 100 bước, đủ 353 cặp ảnh và lệnh ở 10 Hz. Ảnh cuối bước 35.214 chỉ có trạng thái nên giữ ở bản gốc. Toàn bộ 353 frame đọc lại khớp. Ở bước 32.100, float32 lưu 32,1 s thành 32,099998474 s. Kiểm tra theo độ chính xác lưu trữ và đối chiếu riêng bước nguyên giúp phân biệt làm tròn với lệch frame.
 
+### Chuẩn bị thu có thay đổi bố trí
+
+Đợt thu mới đặt mục tiêu 10 demo thành công với Motion Scale 0,7. Thống kê bắt đầu lại từ seed 16001, tách biệt với đợt 0,5 và các pilot. Mọi lần thử chính thức trong đợt mới đều tính vào mẫu số. Dừng khi đủ 10 thành công hoặc tỷ lệ tích lũy dưới 30% từ lần thứ 20. Tám vị trí Y của hộp từ −145 đến −180 mm và tám vị trí Y của đích từ −290 đến −325 mm được ghép theo hoán vị vòng, bước 5 mm. X cùng bằng 320 mm. Mỗi lượt thay cả hai vị trí nhưng không khảo sát độ biến thiên theo X.
+
+Mỗi seed được đối chiếu sau reset và sau 1 s vật lý. Sáu nghiệm IK hướng xuống gồm điểm trung tính cố định (320, −235, 410) mm, tiếp cận, kẹp, nâng, trên đích và thả. Sai số lớn nhất 0,3654 mm trên 384 nghiệm. Phép thử IK chưa xác nhận va chạm dọc quỹ đạo. Đợt thu sử dụng webcam RGB laptop. Trên mặt phẳng ảo, tay điều khiển Y, Z và độ mở kẹp. X cố định nên không đánh giá được điều khiển theo chiều sâu. Lượt Day 15 tự căn trên hộp được tách khỏi đợt thu này.
+
+### So sánh Motion Scale trên cùng bố trí
+
+Bảng ghi kết quả theo bộ chấm MuJoCo và độ nâng tối đa của đáy hộp. Mỗi seed xác định một cặp vị trí hộp và đích. Mỗi ô đã đo đại diện cho một lần thử. Các pilot không tham gia so sánh.
+
+| Seed | Scale 0,5 | Nâng (mm) | Scale 0,7 | Nâng (mm) |
+|---|---|---:|---|---:|
+| 16001 | Nâng chưa đủ | 0,00 | Đạt | 93,51 |
+| 16002 | Đạt | 75,58 | Đạt | 85,30 |
+| 16003 | Nâng chưa đủ | 46,60 | Đạt | 90,46 |
+| 16004 | Đạt | 71,88 | Đạt | 92,27 |
+| 16005 | Chưa nhả | 101,17 | Đạt | 113,51 |
+| 16006 | Ngoài đích | 62,09 | Đạt | 112,25 |
+| 16007 | Ngoài đích | 63,79 | Đạt | 101,14 |
+| 16008 | Đạt | 82,05 | Đạt | 102,48 |
+| 16009 | Chưa nhả | 76,48 | Đạt | 112,09 |
+
+Trên chín bố trí chung (16001–16009), scale 0,5 đạt 3/9 (33,3%) và scale 0,7 đạt 9/9 (100%). Đã đối chiếu tọa độ ban đầu của hộp và đích ở từng cặp. Seed 16010 chỉ chạy ở scale 0,7, nâng 131,06 mm và đạt tiêu chí. Tính cả lượt này, đợt 0,7 đạt 10/10 theo bộ chấm MuJoCo. Đợt 0,7 diễn ra sau đợt 0,5 nên người điều khiển đã có thêm kinh nghiệm. Với một lượt mỗi bố trí ở mỗi mức, chưa thể tách ảnh hưởng của luyện tập khỏi ảnh hưởng của scale.
+
+### Kiểm chứng dữ liệu và replay bằng action
+
+| Motion Scale | Validator đạt | Replay khớp bản gốc | Gắp–đặt thành công khi replay |
+|---|---:|---:|---:|
+| 0,5 | 9/9 | 9/9 | 3/9 |
+| 0,7 | 10/10 | 10/10 | 10/10 |
+
+Ở scale 0,5, MuJoCo phát lại 352.747 action và tái hiện đúng ba lần thành công cùng sáu lần thất bại. Hai lần nâng chưa đủ, hai lần chưa nhả và hai lần đặt ngoài đích. Mã lỗi và các mốc chấm đều khớp. Sai lệch tâm cuối và độ nâng tối đa đều bằng 0 mm. Sai số RMS của site là 0,00001165 mm, lớn nhất 0,00003712 mm. Một episode ghi lại lần gắp hỏng vẫn có thể hợp lệ và tái hiện chính xác.
+
+#### Chi tiết 10 demo ở scale 0,7
+
+Cả 10 episode đều qua openarm-dataset-validate 0.4.0. Sau khi khôi phục 260 giá trị trạng thái đầu của từng lượt, MuJoCo tính lại chuyển động từ 321.669 lệnh ctrl64 với bước 1 ms. Bản ghi có thêm một trạng thái cuối mỗi episode, tổng cộng 321.679 trạng thái và 3.232 ảnh RGB. Cả 10 lần replay đạt tiêu chí gắp–đặt, khớp thời điểm nâng, nhả và ổn định. Độ nâng tối đa trung bình là 103,41 mm. Sai lệch độ nâng và tâm hộp cuối so với bản gốc đều bằng 0 mm ở từng lượt.
+
+Trên toàn bộ các bước, sai số RMS của site điều khiển tay phải so với FK từ góc khớp đã lưu là 0,00001095 mm, lớn nhất 0,00003512 mm. Các số này đo khả năng tái hiện trong cùng cấu hình MuJoCo. Chúng không đo độ chính xác webcam hay khả năng thực hiện trên robot thật.
+
 ## 8. Kết luận và giới hạn
 
 Trong phạm vi mười ngày đầu, dự án đã kiểm chứng điều khiển tay phải Pedestal, gắp–đặt bằng tiếp xúc và đồng bộ ảnh với trạng thái, lệnh. Hai lượt thành công ở một bố trí chứng minh kịch bản có thể hoàn tất nhiệm vụ trong cảnh đó. Chưa có cơ sở để ước lượng tỷ lệ thành công khi thay đổi vị trí vật hoặc chuyển quyền điều khiển cho người.

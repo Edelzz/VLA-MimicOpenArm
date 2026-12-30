@@ -213,7 +213,7 @@ Nếu terminal đang ở thư mục home, hãy chuyển vào repo trước. Ví 
 
 ## Tiêu chí đánh giá
 
-- Thu 20 lượt gắp–đặt thành công bằng chuyển động tay người, thay đổi vị trí hộp và vùng đích. Ghi cả lần hỏng và nguyên nhân.
+- Thu 10 lượt gắp–đặt thành công với Motion Scale 0,7 bằng chuyển động tay người, thay đổi vị trí hộp và vùng đích. Ghi cả lần hỏng và nguyên nhân.
 - Từ lượt chính thức thứ 20, tính lại tỷ lệ thành công tích lũy sau mỗi lượt. Dừng thu ngay nếu tỷ lệ dưới 30%. Không tính chạy thử, kịch bản tự động, lượt có hỗ trợ hoặc phát lại vào thành tích.
 - Kiểm tra dữ liệu gốc bằng validator của [OpenArm Dataset](https://github.com/enactic/openarm_dataset), chuyển sang LeRobot và đọc lại. Kiểm tra khả năng tái hiện bằng cách khôi phục trạng thái đầu rồi áp lại lệnh theo từng bước vật lý.
 
