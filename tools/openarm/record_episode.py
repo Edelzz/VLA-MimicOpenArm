@@ -269,7 +269,7 @@ class Episode:
               f"obs={len(obs)} actions={len(act)} RGB={len(self.frames)} sim={data.time:.3f}s")
 
 
-def inspect_episode(folder):
+def inspect_episode(folder, *, save_preview=True):
     """Read a Day 12 scripted trial without starting physics or changing the dataset."""
     import openarm_dataset
     from PIL import ImageDraw, ImageFont
@@ -360,18 +360,79 @@ def inspect_episode(folder):
             label(47+917*(k-close)/(end-close),514,f"{k*dt:.2f} s",size=13)
         for k in range(close,min(end,close+round(.25/dt))+1,round(.1/dt)):
             print(f"step={k} gripper qpos={q.iloc[k,-1]:.6f} ctrl={a.iloc[k,-1]:.6f}")
-    canvas.save(folder/"preview.png")
+    if save_preview:
+        canvas.save(folder/"preview.png")
     print(f"PASS {folder.name} state={q.shape} action={a.shape} RGB={len(frames)}x180x320x3",
           "max ctrl quantization (rad)", np.max(np.abs(a.values-log["ctrl64"])))
+    return info, q, v
+
+
+def validate_episode(folder):
+    """Check the OpenArm files and the reset data, without advancing physics."""
+    import subprocess
+    import sys
+
+    cli = Path(sys.prefix)/"bin/openarm-dataset-validate"
+    subprocess.run([str(cli), str(folder/"dataset")], check=True)
+    print(f"PASS openarm-dataset-validate {version('openarm-dataset')} {folder}")
+    info, q, v = inspect_episode(folder, save_preview=False)
+    model, data = sim.load_home(tabletop=True)
+    channels = sim.SampleWriter(model, None, None)
+    spec = mujoco.mjtState.mjSTATE_INTEGRATION
+    initial = np.empty(mujoco.mj_stateSize(model, spec))
+    mujoco.mj_getState(model, data, initial, spec)
+    controller = info["controller"]
+    if (info["trial_id"] != folder.name or info["state_spec"] != int(spec)
+            or info["mujoco"] != mujoco.__version__
+            or info["openarm_mujoco"] != version("openarm-mujoco")
+            or Path(info["model"]).parts[-3:] != sim.XML.parts[-3:]
+            or controller["mode"] != "position"):
+        raise ValueError("Trial, model or controller mismatch")
+    fields = dict(initial_state=initial, initial_qpos=data.qpos, initial_qvel=data.qvel,
+                  initial_ctrl=data.ctrl, gravity=model.opt.gravity, solver=int(model.opt.solver),
+                  dt_s=model.opt.timestep, cube_xyz=data.body("cube").xpos,
+                  cube_quat=data.body("cube").xquat, cube_mass_kg=model.body("cube").mass[0],
+                  table_xyz=data.geom("table_top").xpos, goal_xyz=data.site("goal").xpos,
+                  goal_half_size=model.site("goal").size)
+    for name, value in fields.items():
+        np.testing.assert_array_equal(value, info[name], err_msg=name)
+    for name in ("cube_box", "table_top"):
+        geom = model.geom(name)
+        np.testing.assert_array_equal(geom.size, info[name]["half_size"])
+        np.testing.assert_array_equal(geom.friction, info[name]["friction"])
+    np.testing.assert_array_equal(model.actuator_gainprm[channels.ids,0], controller["gains"])
+    np.testing.assert_array_equal(model.actuator_ctrlrange[channels.ids], controller["limits"])
+    np.testing.assert_array_equal(q.values[0], data.qpos[channels.q].astype("float32"))
+    np.testing.assert_array_equal(v.values[0], data.qvel[channels.v].astype("float32"))
+    if type(info["success"]) is not bool or info["success"] != (info["failure_reason"] is None):
+        raise ValueError("Invalid success label")
+    score = info.get("score")
+    if score and info["success"]:
+        if not (score["reason"] is None and info["controller_error"] is None
+                and score["final_step"] == info["final_step"]
+                and 0 <= score["support_step"] < score["lift_step"] < score["release_step"]
+                <= score["stable_start"] <= score["final_step"]
+                and score["max_lift_mm"] >= sim.LIFT_M*1000 and score["final_margin_mm"] >= 0
+                and score["stable_s"] >= sim.REST_S
+                and np.isclose(score["stable_s"], (score["final_step"]-score["stable_start"])*info["dt_s"])):
+            raise ValueError("Inconsistent success evidence")
+    print(f"PASS reset: {initial.size} state values, dt={model.opt.timestep}s, "
+          f"episode={info['episode_id']} method={info['method']} success={info['success']}")
+    print("Recorded score:", score if score else "no per-event scoring in this trial")
+    return info, q.values, v.values, model, channels
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--viewer", action="store_true")
+    mode.add_argument("--validate", type=Path, metavar="TRIAL", help="Validate dataset and reset without replay")
     mode.add_argument("--inspect", type=Path, metavar="TRIAL", help="Check an existing trial folder")
     parser.add_argument("--scenario", choices=("baseline", "push", "drop", "hold"), default="baseline")
     args = parser.parse_args()
+    if args.validate is not None:
+        validate_episode(args.validate)
+        return
     if args.inspect is not None:
         inspect_episode(args.inspect)
         return

@@ -439,6 +439,42 @@ Bộ đọc kiểm tra thứ tự J1–J7 rồi kẹp trong ba bảng dữ liệ
 
 Trong pha đóng, từ bước 3700 đến 3800, lệnh thay đổi từ −0,456433 lên −0,329339 rad, trong khi góc đo tăng từ −0,496588 lên −0,441475 rad. Kẹp đang tiến về mục tiêu. Khi giữ hộp ở bước 6400, vật cản hai má tiếp tục khép. Chênh lệch lúc này phù hợp với tiếp xúc đã ghi nhận trong pha vận chuyển. Đọc lại xác nhận cấu trúc và thời gian của bản ghi, chưa chứng minh khả năng tái hiện quỹ đạo bằng action.
 
+### Kiểm tra dữ liệu trước khi phát lại bằng lệnh
+
+Hai lượt kịch bản scripted-1798602226259828520 và scripted-1798604216740595712 cùng có ID 0 trong hai bộ dữ liệu riêng. Cả hai qua validator OpenArm Dataset 0.4.0. Kiểm tra bổ sung đối chiếu thứ tự kênh, timestamp, 128 ảnh, góc và vận tốc khởi tạo, cấu hình cảnh cùng toàn bộ 260 giá trị trạng thái tích phân với model Pedestal 3.1.0 trên MuJoCo 4.2.0. Lệnh float64 và chuỗi quan sát khớp giữa hai lần ghi. Chọn lượt thứ hai do có mốc tiếp xúc và kết quả chấm tự động.
+
+Bản ghi đủ lệnh tại từng bước 1 ms. Quỹ đạo XYZ trung điểm hai má và góc ngón thứ hai không được lưu trực tiếp. Có thể dùng FK của site trên bảy góc khớp quan sát làm tham chiếu riêng. Kết quả kiểm tra định dạng và reset chưa chứng minh chuyển động sẽ lặp lại khi phát lệnh.
+
+### Phát lại bằng lệnh actuator trên Pedestal
+
+Tôi khôi phục 260 giá trị mjSTATE_INTEGRATION, kiểm tra scene và giữ nguyên lệnh tay trái tại home. Với mỗi khoảng 1 ms, MuJoCo nhận một vector ctrl64 gồm bảy góc tay phải và lệnh kẹp. Không chạy lại IK. Mô phỏng tự tính lực và tiếp xúc. Bộ chấm PickScore đọc trạng thái mới ở từng bước, độc lập với nhãn gốc.
+
+| Đại lượng | Gốc | Replay |
+|---|---:|---:|
+| Bước nâng đủ 50 mm | 4.962 | 4.962 |
+| Bước nhả | 8.960 | 8.960 |
+| Độ nâng cực đại (mm) | 114,382076 | 114,382076 |
+| Thời gian ổn định (s) | 3,544 | 3,544 |
+| Khoảng dư biên đích (mm) | 28,579971 | 28,579971 |
+| Tâm hộp cuối XYZ (m) | 0,318875 / −0,319057 / 0,309892 | 0,318875 / −0,319057 / 0,309892 |
+| Nhãn | Đạt | Đạt |
+
+Trên 12.621 trạng thái, qpos và qvel tay phải khớp hoàn toàn khi quy về float32 như Parquet. Đường tham chiếu được tính FK riêng từ qpos đã lưu cho site right_ee_control_point. So với site trong replay, sai số RMS là 0,00001120 mm, lớn nhất 0,00002729 mm ở bước 4.994. Độ lệch nhỏ phù hợp với giới hạn biểu diễn của float32. Kết quả chỉ áp dụng cho một episode kịch bản, cùng phiên bản vật lý và lệnh float64 trong tệp phụ. Tua qpos chỉ tái dựng tư thế đã biết, không kiểm tra được liệu lực tiếp xúc có giữ được hộp khi áp lại lệnh hay không.
+
+### Chuyển dữ liệu tay phải sang LeRobot v3.0
+
+Công cụ dòng lệnh OpenArm Dataset 0.4.0 yêu cầu thêm arms/left/qpos, trong khi chỉ có dữ liệu tay phải. Tôi dùng LeRobotDataset.create trong SDK 0.7.1 để ghi trực tiếp các kênh quan sát và hành động của tay phải. Cả observation.state, observation.velocity và action đều có 8 phần tử float32 theo thứ tự joint1 đến joint7 rồi gripper. Câu lệnh nhiệm vụ được giữ nguyên từ metadata của OpenArm.
+
+Mỗi ảnh có lệnh được ghép với trạng thái và action tại đúng sim_step. Với bước vật lý 1 ms và khoảng ảnh 100 bước, thời gian tương đối giữa hai frame là 0,1 s. Chọn các bước 0, 100, …, 12.600. Ảnh kết thúc ở bước 12.620 không đi kèm lệnh mới nên chỉ giữ trong bản gốc. Bản LeRobot phục vụ lấy mẫu ở 10 Hz. Replay vật lý vẫn dùng đủ 12.620 lệnh gốc.
+
+| Frame | Bước | Thời gian (s) | Kẹp đo (rad) | Action (rad) |
+|---|---:|---:|---:|---:|
+| 0 | 0 | 0,0 | 0,000000 | −0,000006 |
+| 63 | 6300 | 6,3 | −0,321497 | 0,000000 |
+| 126 | 12600 | 12,6 | −0,507220 | −0,510510 |
+
+SDK đọc lại đủ 127 frame của một episode. Các vector khớp chính xác với Parquet nguồn tại các bước được chọn. Ảnh observation.images.scene được nhúng trực tiếp. Sau khi chuyển tensor CHW về HWC và làm tròn thang 0–1 về uint8, toàn bộ ảnh trùng từng pixel với JPEG nguồn đã giải mã. Đã kiểm tra task và thời gian cho cả 127 frame. Phép thử chưa đánh giá huấn luyện hay khả năng tổng quát hóa.
+
 ### Phân tích lại bản ghi 105 mẫu
 
 Bản ghi dùng bước vật lý 1 ms. Mẫu đầu ở bước 3000 sau khi cảnh ổn định và kẹp tới mốc. Mẫu cuối ở bước 13400. Khoảng cách giữa hai mẫu liên tiếp đúng 100 bước, tương ứng 10 Hz trong thời gian mô phỏng. Mỗi hàng chứa tám kênh theo thứ tự J1–J7 phải rồi khớp kẹp thứ nhất. Tệp lưu cả tên khớp và actuator để đối chiếu với model.

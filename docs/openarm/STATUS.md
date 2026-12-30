@@ -1,5 +1,15 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
 
+## Day 14 · Hoàn thành 3/3 · Validator, replay và LeRobot
+
+Từ gốc repo chạy `.venv/bin/python tools/openarm/record_episode.py --validate results/day13/scripted-1798604216740595712`. Lặp với `results/day12/scripted-1798602226259828520`. Log cục bộ trong results/day14/<trial_id>.log. Cả hai episode "0" dùng kịch bản, openarm-dataset-validate 0.4.0 trả mã 0. SDK đọc 12.621 trạng thái, 12.620 lệnh, 128 JPEG RGB 320×180. Thứ tự kênh, timestamp, nhãn và 260 giá trị reset khớp. Hai lượt trùng initial_state, qpos, qvel, ctrl64, lịch bước, bước ảnh và tâm hộp cuối.
+
+Chọn lượt Day 13 vì có PickScore (success=true, nâng tối đa 114,382 mm, ổn định 3,544 s, dư 28,580 mm). Day 12 là lượt khác, thiếu mốc chấm chi tiết.
+
+**Bước 2.** Chạy `.venv/bin/python tools/openarm/replay_episode.py results/day13/scripted-1798604216740595712`, thêm `--viewer` để xem. Đạt 1/1 episode kịch bản. Sau 12.620 lệnh ctrl64, tâm hộp cuối và độ nâng tối đa lệch 0 mm, ổn định 3,544 s, nhãn true. Đối chiếu 12.621 điểm site FK có RMS 0,00001120 mm, cực đại 0,00002729 mm. Xem results/day14/scripted-1798604216740595712/{replay.json,trajectory.csv}. Hai lượt viewer treo sau khi lưu, đã dừng tiến trình. Lượt chẩn đoán sau cùng tự thoát mã 0, chưa xác định nguyên nhân. Headless tự thoát bình thường.
+
+**Bước 3.** Chạy `.venv/bin/python tools/openarm/convert_episode.py results/day13/scripted-1798604216740595712` từ gốc repo. CLI openarm-dataset-convert 0.4.0 yêu cầu arms/left/qpos nên dùng LeRobotDataset.create của LeRobot 0.7.1. Thư mục results/day14/scripted-1798604216740595712/lerobot chứa 1 episode v3.0, 10 FPS. Nếu đã có, lệnh đọc lại và kiểm tra, không ghi đè dataset. 127/127 frame khớp qpos, qvel, action, RGB, task và bước gốc. Không dùng ảnh cuối bước 12620 vì thiếu action kế tiếp. Ảnh đối chiếu comparison.png và conversion.json ở cạnh thư mục lerobot, log results/day14/conversion.log. 29/29 unit test hiện có đạt. Đây là một lượt kịch bản, chưa tính vào demo người điều khiển.
+
 ## Day 13 · Bước 3/3 · Đã đối chiếu nhãn với ảnh MuJoCo
 
 Chạy từ gốc repo `.venv/bin/python tools/openarm/view_pedestal.py --check-criteria` và `--check-contacts`. Sau reset đáy hộp cách bàn 60 mm, sau 50 ms còn 47,4923 mm, vận tốc Z −0,4905 m/s. Tại 1 s chỉ chạm bàn, đáy −0,1078 mm, chưa chạm kẹp. Không tính rơi tự do là nâng. Kiểm tra hình học độc lập với tám đỉnh ở độ lệch tâm 20 mm cho dư 10 mm khi yaw 0° và vượt 2,426 mm khi yaw 45°. Đã ghi dung sai trong CONTRACT.md. 26/26 test hiện có đạt.
