@@ -2,13 +2,19 @@
 
 **Tiếng Việt** · [English](README.en.md)
 
-**[Xem video demo](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4)** · Phụ đề tiếng Việt · 2 phút 30 giây · Full HD
+**OpenArm Camera Mimic** là dự án nghiên cứu cá nhân của Nguyễn Văn Nhất. Người điều khiển dùng webcam laptop để dẫn tay phải của OpenArm 2.0 V2 Pedestal gắp và đặt hộp trong MuJoCo. Dự án ghi lại hình ảnh mô phỏng, trạng thái khớp và lệnh điều khiển để tạo dữ liệu cho học bắt chước (*Imitation Learning*).
 
-**OpenArm Camera Mimic** là dự án nghiên cứu cá nhân của Nguyễn Văn Nhất về cách dùng chuyển động bàn tay để điều khiển robot mô phỏng và thu dữ liệu cho học bắt chước (*Imitation Learning*).
+## Demo điều khiển bằng bàn tay
 
-Mục tiêu là dùng webcam RGB trên laptop quan sát người thao tác, sau đó cho tay phải và kẹp của OpenArm 2.0 Pedestal gắp và đặt hộp trong MuJoCo. Tay trái giữ ở tư thế ban đầu. Dữ liệu thu được sẽ phục vụ nghiên cứu mô hình kết hợp hình ảnh, ngôn ngữ và hành động (*Vision-Language-Action*, VLA).
+Chụm ngón cái và ngón trỏ để đóng kẹp, nâng tay để nhấc hộp rồi mở ngón để thả vào vùng xanh. Bên trái là 21 điểm bàn tay do MediaPipe theo dõi. Bên phải là phản hồi của robot trong cùng lượt quay.
 
-Video đặt sơ đồ 21 điểm bàn tay cạnh chuyển động của robot, sau đó so sánh hai mức Motion Scale và kết quả phát lại 19 lượt gắp–đặt.
+[![Sơ đồ bàn tay đồng bộ với OpenArm gắp và đặt hộp trong MuJoCo](docs/openarm/demo.gif)](results/demo/VLA-MimicOpenArm.mp4)
+
+**[Mở video đầy đủ](results/demo/VLA-MimicOpenArm.mp4)** · [Tải MP4](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4) · 2 phút 30 giây · Full HD · Phụ đề tiếng Việt · Không âm thanh
+
+Đoạn xem trước chạy nhanh 2,5 lần. Trong video đầy đủ, xem **00:24** để theo dõi thao tác tay, **01:08** để xem robot phát lại lệnh và **01:36** để so sánh hai mức Motion Scale trên cùng bố trí.
+
+Trên 9 bố trí chung, người điều khiển gắp–đặt thành công **3/9 lượt ở scale 0,5** và **9/9 lượt ở scale 0,7**. Đợt 0,7 diễn ra sau nên kinh nghiệm luyện tập cũng có thể ảnh hưởng đến kết quả. [Xem bảng so sánh theo từng bố trí](docs/openarm/REPORT.md#so-sánh-motion-scale-trên-cùng-bố-trí).
 
 > **Chỉ mô phỏng.** Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
 

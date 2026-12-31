@@ -2,13 +2,19 @@
 
 [Tiếng Việt](README.md) · **English**
 
-**[Watch the demo](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4)** · Vietnamese captions · 2 min 30 sec · Full HD
+**OpenArm Camera Mimic** is an independent research project by Nguyễn Văn Nhất. An operator uses a laptop webcam to guide the right arm of an OpenArm 2.0 V2 Pedestal through a pick-and-place task in MuJoCo. The system records simulated images, joint states, and control commands for imitation learning.
 
-**OpenArm Camera Mimic** is an independent research project by Nguyễn Văn Nhất. It explores how hand movements can guide a simulated robot and provide demonstrations for imitation learning.
+## Hand control demo
 
-The goal is to track an operator’s hand with a laptop RGB webcam and use the right arm and gripper of an OpenArm 2.0 Pedestal to pick up and place a cube in MuJoCo. The left arm stays at its home position. The demonstrations will support future research on vision-language-action (VLA) models.
+Pinch your thumb and index finger to close the gripper, raise your hand to lift the cube, then release the pinch over the green target. The left panel shows 21 hand landmarks tracked by MediaPipe. The right panel shows how the simulated arm responds during the same take.
 
-The video shows 21 hand landmarks alongside the robot’s movements, compares two motion scales, and presents replay results for 19 pick-and-place attempts.
+[![Hand landmarks synchronized with OpenArm picking up and placing a cube in MuJoCo](docs/openarm/demo.gif)](results/demo/VLA-MimicOpenArm.mp4)
+
+**[Open the full demo](results/demo/VLA-MimicOpenArm.mp4)** · [Download MP4](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4) · 2 min 30 sec · Full HD · Vietnamese captions · No audio
+
+The preview runs at 2.5× speed. In the full video, jump to **00:24** for hand control, **01:08** for action replay, or **01:36** to compare two motion scales on the same layout.
+
+Across nine matching layouts, the operator succeeded in **3/9 attempts at scale 0.5** and **9/9 at scale 0.7**. The 0.7 trials came second, so practice may also have contributed. [See the per-layout results in Vietnamese](docs/openarm/REPORT.md#so-sánh-motion-scale-trên-cùng-bố-trí).
 
 > **Simulation only.** The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
 
