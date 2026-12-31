@@ -1476,18 +1476,52 @@ def prepare_mimic(model, data, trial=None, neutral=None):
     return ref, home, finger, left
 
 
-def apply_webcam(model, data, stream, cmd, arrival):
+DEPTH_STEP_M = .005
+
+
+class DepthKeys:
+    """Viewer callback queues input. Only the simulation thread changes X."""
+    def __init__(self):
+        self.events = SimpleQueue()
+
+    def __call__(self, key):
+        import glfw
+        if key in (glfw.KEY_UP, glfw.KEY_DOWN):
+            self.events.put((time.monotonic(), 1 if key == glfw.KEY_UP else -1))
+
+    def consume(self, now, age):
+        steps = 0
+        while not self.events.empty():
+            timestamp, direction = self.events.get()
+            if 0 <= now - timestamp <= age:
+                steps += direction
+        return steps
+
+
+def apply_webcam(model, data, stream, cmd, arrival, depth_steps=0):
     """Commit position and grip together only after a fresh, converged solve."""
     previous = stream.target
     target = stream.update(cmd, arrival)
     if target is previous:
         return ("HOLD" if stream.holding else "ANCHOR"), None
+    if depth_steps:
+        from dataclasses import replace
+        mapping = stream.mapping
+        xyz = target.xyz_robot_m.copy()
+        requested = previous.xyz_robot_m[0] + depth_steps * DEPTH_STEP_M
+        xyz[0] = min(mapping["workspace_max_m"][0], max(mapping["workspace_min_m"][0], requested))
+        limited = target.limited_axes + (("X",) if xyz[0] != requested else ())
+        target = replace(target, xyz_robot_m=xyz, limited_axes=limited)
     control, _, _ = solve_xyz(model, data, target.xyz_robot_m, jaws=True, top_down=True)
     if control is None or time.monotonic() - cmd.t_capture > stream.max_age_s:
         stream.target = previous
         stream.holding = True
         return ("IK_FAIL" if control is None else "STALE"), None
     control[model.actuator("right_finger1_ctrl").id] = grip_target(model, target.grip)
+    if depth_steps:
+        # Commit the new X reference only after IK succeeds, keeping Y/Z anchored.
+        mapping["gripper_reference_m"] = [xyz[0], *mapping["gripper_reference_m"][1:]]
+        stream.target = target
     data.ctrl[:] = control
     return ("LIMIT" if target.limited_axes else "TRACK"), time.monotonic()
 
@@ -1508,6 +1542,7 @@ def run_webcam(model, data, window, writer=None, *, trial=None):
     neutral = trial.neutral if trial is not None else None
     ref, home, _, left = prepare_mimic(model, data, trial, neutral)
     stream = planar_stream(ref)
+    depth_keys = getattr(trial, "depth_keys", None)
     if trial is not None and "motion_scale" in trial.info:
         stream.mapping["scale"] = trial.info["motion_scale"]
     latest = deque(maxlen=1)
@@ -1547,7 +1582,11 @@ def run_webcam(model, data, window, writer=None, *, trial=None):
                     writer.observe(data, round(data.time / dt))
                 previous = stream.target
                 previous_ctrl = data.ctrl.copy()
-                state, applied = apply_webcam(model, data, stream, cmd, arrival)
+                steps = depth_keys.consume(arrival, stream.max_age_s) if depth_keys else 0
+                state, applied = apply_webcam(model, data, stream, cmd, arrival, steps)
+                if steps:
+                    trial.info["depth_events"].append([len(trial.actions), steps, state,
+                                                       float(stream.target.xyz_robot_m[0])])
                 if trial is not None:
                     trial.info["hand_events"].append([len(trial.actions), float(cmd.t_capture),
                         state, bool(cmd.valid), float(stream.target.grip), *map(float, stream.target.xyz_robot_m)])
@@ -1573,6 +1612,8 @@ def run_webcam(model, data, window, writer=None, *, trial=None):
                     state = "HOLD"
             goal = stream.target.xyz_robot_m
             status[0] = f"{state}  grip={stream.target.grip:g}  Y={goal[1]:.3f} Z={goal[2]:.3f}"
+            if depth_keys:
+                status[0] = f"{state} G{stream.target.grip:g} XYZ mm " + " ".join(f"{v*1000:.0f}" for v in goal)
             data.ctrl[left] = home[left]
             due = min(20, int((time.monotonic()-start)/dt)-tick)
             if trial is not None:

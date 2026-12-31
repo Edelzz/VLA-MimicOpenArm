@@ -12,7 +12,7 @@ Trên một lượt OpenArm Cell gồm 263 mẫu, PyArrow và LeRobot SDK cho k�
 
 Khi robot đang khép kẹp quanh một vật, ảnh có thể cho thấy hai ngón vẫn đang di chuyển dù bộ điều khiển đã nhận lệnh đóng. Nếu dùng vị trí hiện tại làm nhãn cho lệnh điều khiển, mô hình có thể học cách giữ nguyên tư thế. Câu hỏi đầu tiên là làm thế nào ghép đúng ảnh, trạng thái và hành động của cùng một lượt thao tác.
 
-Hệ thống điều khiển tay phải và kẹp của OpenArm 2.0 Pedestal trong MuJoCo, giữ tay trái ở tư thế ban đầu. Mục tiêu là 20 lượt gắp–đặt thành công với vị trí hộp và đích thay đổi. Dữ liệu tham khảo dưới đây không được tính vào kết quả của dự án.
+Hệ thống điều khiển tay phải và kẹp của OpenArm 2.0 Pedestal trong MuJoCo, giữ tay trái ở tư thế ban đầu. Mục tiêu là 10 lượt gắp–đặt thành công với vị trí hộp và đích thay đổi. Dữ liệu tham khảo dưới đây không được tính vào kết quả của dự án.
 
 ### Câu hỏi nghiên cứu và cách kiểm chứng
 
@@ -707,11 +707,32 @@ Cả 10 episode đều qua openarm-dataset-validate 0.4.0. Sau khi khôi phục 
 
 Trên toàn bộ các bước, sai số RMS của site điều khiển tay phải so với FK từ góc khớp đã lưu là 0,00001095 mm, lớn nhất 0,00003512 mm. Các số này đo khả năng tái hiện trong cùng cấu hình MuJoCo. Chúng không đo độ chính xác webcam hay khả năng thực hiện trên robot thật.
 
+### Phân tích sáu lượt hỏng ở scale 0,5
+
+Day 17 chạy lại validator và replay bằng action cho sáu lượt hỏng và một lượt đạt đối chứng ở scale 0,7 (16006). Cả bảy lượt đều hợp lệ và tái hiện đúng nhãn, mốc chấm, qpos và qvel ở độ chính xác lưu trữ. Sai lệch độ nâng tối đa và vị trí cuối của hộp bằng 0 mm. Bộ chấm chạy mỗi 1 ms. Dấu vết bổ sung lấy mẫu mỗi 10 ms, tại mốc nhả và bước cuối. Thời gian dưới đây tính theo đồng hồ mô phỏng.
+
+| Seed | Pha | Bằng chứng quan sát được |
+|---|---|---|
+| 16001 | Tiếp cận | Không chạm hộp trong 48.209 bước. Tâm kẹp thấp nhất sau chuẩn bị khoảng 370,7 mm, cao hơn tâm hộp khoảng 61 mm. |
+| 16003 | Nâng | Hai má đã chạm hộp. Độ nâng tối đa 46,60 mm, thiếu 3,40 mm. Hình chiếu cuối nằm trong đích nhưng kẹp vẫn tiếp xúc. |
+| 16005 | Nhả | Không có lệnh mở được áp sau khi nâng. Mẫu cuối là HOLD, grip = 0. Cả hai má còn chạm hộp. |
+| 16006 | Đặt | Lúc nhả, tâm hộp lệch +26,36 mm theo Y và mép hộp đã vượt biên 2,6 mm. Sau khi ổn định, mép vượt 4,80 mm. |
+| 16007 | Vận chuyển và nhả | Tại 38,845 s, tâm hộp còn lệch +82,55 mm theo Y. Mép hộp cuối cùng vượt biên 53,30 mm. |
+| 16009 | Nhả rồi kẹp lại | Lệnh mở ở 37,206 s. Mẫu 37,210 s không còn tiếp xúc. Lệnh đóng ở 39,106 s, mẫu 39,210 s có tiếp xúc trở lại. Kết thúc với hai má chạm hộp. |
+
+Nhãn NOT_RELEASED mô tả trạng thái chấm cuối. Tiếp xúc lại xóa mốc nhả, nên cùng nhãn này bao gồm cả 16005 và 16009. Tương tự, LIFT_INSUFFICIENT có thể bắt nguồn từ pha tiếp cận hoặc nâng.
+
+**Chất lượng tín hiệu trên cùng chín bố trí.** Ở scale 0,5 có 2.447/11.022 mẫu không hợp lệ (22,20%). Ở scale 0,7 có 550/9.420 mẫu (5,84%). Đây là tỷ lệ trên số sự kiện HandCommand đã ghi, không phải tỷ lệ thời gian mất landmark. Mẫu có thể bị loại vì nhiều lý do, gồm cả chưa xác định được pinch. Không có ảnh tay gốc để xác nhận người điều khiển có chụm ngón sai hay không.
+
+Cả 16 sự kiện IK_FAIL đều thuộc seed 16006 ở scale 0,5, từ 20,542 đến 21,262 s. Hộp đạt độ nâng yêu cầu ở 33,232 s. Khi nhả, tâm kẹp ở Y khoảng −330,4 mm nhưng tâm hộp ở −288,6 mm. Cùng seed ở scale 0,7, tâm hộp chỉ lệch +1,91 mm so với đích theo Y lúc nhả, dư biên cuối 25,77 mm. Chênh lệch giữa tâm kẹp và tâm hộp đáng theo dõi khi đặt. Chưa đủ dữ liệu để kết luận hộp trượt hay IK gây lỗi. Không có thao tác tiến/lùi bằng bàn phím trong hai đợt này.
+
+### Kiểm tra điều khiển tiến và lùi
+
+Trong 10 lượt đầu ở scale 0,7, X đích luôn bằng 320 mm. Day 17 chỉ thử điều chỉnh X bằng bàn phím trong mô phỏng, không thu thêm demo. Phép thử giả lập trên MuJoCo cho thấy sau khi mở kẹp lại, giữ nguyên lệnh khớp trong 0,5 s cho sai lệch Z khoảng 18,2 mm. Khi cập nhật IK ở 20 Hz trong 0,75 s, đích (320, −242, 424) mm cho tâm kẹp (319,92, −242,16, 424,46) mm. Hai khoảng quan sát khác nhau. Kết quả này kiểm tra vòng điều khiển trong mô phỏng, chưa đánh giá thao tác người dùng với bàn phím.
+
 ## 8. Kết luận và giới hạn
 
-Trong phạm vi mười ngày đầu, dự án đã kiểm chứng điều khiển tay phải Pedestal, gắp–đặt bằng tiếp xúc và đồng bộ ảnh với trạng thái, lệnh. Hai lượt thành công ở một bố trí chứng minh kịch bản có thể hoàn tất nhiệm vụ trong cảnh đó. Chưa có cơ sở để ước lượng tỷ lệ thành công khi thay đổi vị trí vật hoặc chuyển quyền điều khiển cho người.
-
-Câu hỏi còn mở là liệu người dùng có thể điều khiển kẹp chỉ bằng chuyển động bàn tay với độ chính xác và độ trễ đủ để gắp vật. Cần hoàn thành các phép đo ở mục 7 trước khi chọn tracker. Dữ liệu Cell, lượt chạy bằng kịch bản và tín hiệu giả lập đều được loại khỏi mục tiêu 20 trình diễn thành công do người thực hiện. Chưa đánh giá mô hình học bắt chước hay khả năng chuyển sang robot thật. [Quy ước kỹ thuật](CONTRACT.md) quy định cách ghi nhận các lượt thử chính thức.
+Webcam RGB và mặt phẳng điều khiển YZ đã cho phép thu đủ 10 demo gắp–đặt thành công ở scale 0,7 trong MuJoCo. Kết quả giới hạn ở một người điều khiển, cùng vật và các bố trí có X cố định. Sáu lượt hỏng ở scale 0,5 cho thấy cần kiểm tra tiếp xúc và độ nâng trong suốt quỹ đạo trước khi đánh giá vị trí cuối. Chưa đánh giá hiệu quả điều khiển bằng bàn phím với người dùng, mô hình học bắt chước hoặc robot thật. [Quy ước kỹ thuật](CONTRACT.md) quy định cách ghi nhận các lượt thử chính thức.
 
 ## Phụ lục A. Môi trường và cách tái hiện
 

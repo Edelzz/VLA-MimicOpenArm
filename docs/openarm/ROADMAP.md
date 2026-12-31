@@ -93,7 +93,7 @@ Nguyễn Văn Nhất tự thực hiện cả hai bước trong mỗi ngày theo 
 ### Ngày 17 · Quyết định tiếp tục
 1. Tính tỷ lệ thành công và thống kê theo phương pháp, bố trí, mất tracking.
 2. Kiểm tra replay và phân loại nguyên nhân theo pha tiếp cận, kẹp, nâng, thả.
-- Minh chứng — Nếu dưới 30% sau ít nhất 20 lần thì dừng thu. Nếu đạt ngưỡng, tiếp tục tới 10 thành công.
+- Minh chứng — Nếu dưới 30% sau ít nhất 20 lần thì dừng thu. Khi đủ 10 demo thành công, dừng thu và chuyển sang kiểm tra.
 
 ### Ngày 18 · Hoàn tất thí nghiệm
 1. Nếu tiếp tục, thu các bố trí còn thiếu. Nếu dừng, phân tích lỗi theo độ sâu và che khuất.

@@ -1,5 +1,26 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 31/12/2026
 
+## Day 17 · Hoàn thành 3/3 · Dừng thu ở 10/10 demo
+
+Đọc lại 10 lượt chính thức 16001–16010 ở scale 0,7. Cả 10 đạt, hợp lệ và replay đạt theo nhật ký Day 16. Đợt 0,5 giữ riêng 3/9. Giữ mục tiêu Day 16 là 10 demo thành công. Đã đủ 10/10, dừng thu, không có seed kế tiếp. Day 17 không thu thêm lượt nào. Nhật ký cấu hình mới `results/day16/scale07/preflight-day17.json` giữ nguyên 64 bố trí, điểm trung tính, ngưỡng pinch và tiêu chí chấm. Seed 16011 chỉ dùng để kiểm thử giả lập.
+
+Chạy `.venv/bin/python tools/collect.py --status` và `.venv/bin/python -m unittest discover -s tests -p test_collection.py`. Đã kiểm tra 64 reset, 384 nghiệm IK, sai số tối đa 0,3654 mm. Cả 10.325 mẫu tay Day 16 của đợt 0,7 có X đích cố định 320 mm. Day 17 thêm ↑/↓ trong cửa sổ MuJoCo, ±5 mm trên X. Đã kiểm tra bằng lệnh giả lập và MuJoCo headless, chưa thử phím vật lý đồng thời với webcam.
+
+**Bước 2.** Đã kiểm tra đường chạy `--count 3` trên nhật ký thật với hàm mở lượt được chặn trong phép thử. Bộ đếm trả `next None` trước khi gọi hàm này. Không mở webcam, không tạo episode, cả 10 nhật ký giữ nguyên từng byte. Năm kiểm thử trong test_collection.py đều đạt. Ca giả lập 5/20 dừng, 6/20 tiếp tục, 6/21 dừng. Quyết định thực tế là dừng vì đủ 10 demo, chưa tới mốc 20 lượt.
+
+**Bước 3.** Không có episode mới. Đã chạy lại validator và action replay trên 6 lượt hỏng scale 0,5 (16001, 16003, 16005, 16006, 16007, 16009) và 16006 scale 0,7. Cả 7 hợp lệ và khớp kết quả gốc, gồm 1 thành công và 6 thất bại. [Phân tích từng pha](REPORT.md#phân-tích-sáu-lượt-hỏng-ở-scale-05). Dừng thu, không có seed tiếp theo. Không đổi tham số.
+
+Chạy từ gốc repo để tạo lại dấu vết trong `results/day17/` và đọc thống kê. Replay dùng cấu hình gốc, không mở webcam.
+
+```bash
+for seed in 16001 16003 16005 16006 16007 16009; do
+    .venv/bin/python tools/diagnose_trials.py --replay "results/day16/official/trial-$seed" || exit 1
+done
+.venv/bin/python tools/diagnose_trials.py --replay results/day16/scale07/official/trial-s07-16006
+.venv/bin/python tools/diagnose_trials.py
+```
+
+
 ## Video minh họa · 31/12/2026
 
 README tiếng Việt và tiếng Anh có [ảnh động xem trước](demo.gif) trích từ giây 45–67 ở tốc độ 2,5× và liên kết đến bản MP4 đầy đủ.

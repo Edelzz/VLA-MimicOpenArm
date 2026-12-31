@@ -1,4 +1,4 @@
-"""Day 16 preflight only. No camera capture or official attempt counter."""
+"""Day 17 preflight only. No camera capture or official attempt counter."""
 import hashlib
 import json
 from importlib.metadata import version
@@ -16,7 +16,7 @@ else:
 ROOT = Path(__file__).resolve().parents[2]
 SCALE = 0.7
 TARGET = 10
-LOG = ROOT / "results/day16/scale07/preflight.json"
+LOG = ROOT / "results/day16/scale07/preflight-day17.json"
 NEUTRAL = (.32, -.235, .41)
 
 
@@ -68,7 +68,7 @@ def check():
                scene="V2 Pedestal tabletop", openarm_mujoco=version("openarm-mujoco"),
                mujoco=mujoco.__version__, dt_s=m.opt.timestep, neutral_m=NEUTRAL,
                candidate=dict(method="mediapipe_plane", verified=False, scale=SCALE, target_successes=TARGET,
-                              rgb="640x480", virtual_depth_m=.5, fixed_x_m=.32,
+                              rgb="640x480", virtual_depth_m=.5, keyboard_step_m=sim.DEPTH_STEP_M,
                               intrinsics_sha256=hashlib.sha256((ROOT/"results/day06/webcam0.npz").read_bytes()).hexdigest(), palm=[0,5,9,13,17],
                               filter="OneEuro", rotation=sim.synthetic_config()["rotation"],
                               measured_depth=False, workspace_m=[[.31,-.33,.31],[.33,-.10,.45]],

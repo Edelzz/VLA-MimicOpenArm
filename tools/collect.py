@@ -60,7 +60,7 @@ def config():
     for name, digest in log["code_sha256"].items():
         if hashlib.sha256((c.ROOT/"tools/openarm"/name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Pilot code changed: {name}")
-    if (cfg["scale"] != c.SCALE or cfg["target_successes"] != c.TARGET
+    if (cfg["keyboard_step_m"] != sim.DEPTH_STEP_M or cfg["scale"] != c.SCALE or cfg["target_successes"] != c.TARGET
             or cfg["method"] != "mediapipe_plane" or any(cfg[k] != pinch[k] for k in ("close","reopen"))
             or cfg["intrinsics_sha256"] != hashlib.sha256((c.ROOT/"results/day06/webcam0.npz").read_bytes()).hexdigest()
             or log["mujoco"] != mujoco.__version__ or log["openarm_mujoco"] != c.version("openarm-mujoco")):
@@ -73,7 +73,9 @@ class Official(rec.Episode):
         super().begin(data)
         row = self.entry
         self.info.update(official=True, pilot=False, scene_seed=row["scene_seed"],
-                         commit=row["commit"], phase="official", motion_scale=row["motion_scale"])
+                         commit=row["commit"], phase="official", motion_scale=row["motion_scale"],
+                         input_mode=row["input_mode"], keyboard_step_m=sim.DEPTH_STEP_M,
+                         depth_events=[])
         for key in ("cube", "goal"):
             np.testing.assert_allclose(self.info[key+"_xyz"], row["layout"][key], atol=1e-10, rtol=0)
 
@@ -93,7 +95,7 @@ def attempt(seed, log):
     folder = BASE / f"trial-s07-{seed}"
     journal = folder/"attempt.json"
     row = dict(trial_id=folder.name, episode_id="0", scene_seed=seed, layout=layout, motion_scale=c.SCALE,
-               operator=log["operator"], method="mediapipe_plane", phase="official", official=True,
+               operator=log["operator"], method="mediapipe_plane", input_mode="webcam_keyboard", phase="official", official=True,
                commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=c.ROOT,text=True).strip(),
                preflight_sha256=hashlib.sha256(c.LOG.read_bytes()).hexdigest(),
                launcher_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -109,7 +111,10 @@ def attempt(seed, log):
             trial = Official(model, renderer, folder, scenario="webcam_neutral")
             trial.entry = row
             before = set(threading.enumerate())
-            window = viewer.launch_passive(model, trial.render_data, show_left_ui=False, show_right_ui=False)
+            trial.depth_keys = sim.DepthKeys()
+            print("Focus MuJoCo: Up/Down = +/-5 mm world X while tracking", flush=True)
+            window = viewer.launch_passive(model, trial.render_data, key_callback=trial.depth_keys,
+                                           show_left_ui=False, show_right_ui=False)
             threads = set(threading.enumerate()) - before
             trial.window = window
             failure = None
