@@ -1,4 +1,8 @@
-# Tiến độ cá nhân · Nguyễn Văn Nhất · 30/12/2026
+# Tiến độ cá nhân · Nguyễn Văn Nhất · 31/12/2026
+
+## Video minh họa · 31/12/2026
+
+Mở bằng `ffplay -autoexit -x 1280 -y 720 results/demo/VLA-MimicOpenArm.mp4`. Video H.264 1920 × 1080, 20 FPS, 150 s, phụ đề tiếng Việt, không âm thanh. Đã giải mã đủ 3.000 khung hình. Lượt riêng `take-1798683275001163891` dùng seed 16001, scale 0,7, nâng 85,14 mm. Chỉ lưu tọa độ bàn tay và dữ liệu mô phỏng. Cả 884 sự kiện đầu vào khớp timestamp với dữ liệu landmark. Video có replay seed 16010 và đối chiếu seed 16007. Không cộng lượt minh họa vào 19 lượt nghiên cứu. [Video demo](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4) là tệp duy nhất trong results/demo được đưa vào Git. Dữ liệu và file dựng chỉ lưu cục bộ.
 
 ## Day 16 · Hoàn thành 3/3 · Webcam RGB, Motion Scale 0,7
 

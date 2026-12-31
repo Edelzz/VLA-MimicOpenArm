@@ -2,13 +2,15 @@
 
 **Tiếng Việt** · [English](README.en.md)
 
+**[Xem video demo](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4)** · Phụ đề tiếng Việt · 2 phút 30 giây · Full HD
+
 **OpenArm Camera Mimic** là dự án nghiên cứu cá nhân của Nguyễn Văn Nhất về cách dùng chuyển động bàn tay để điều khiển robot mô phỏng và thu dữ liệu cho học bắt chước (*Imitation Learning*).
 
 Mục tiêu là dùng webcam RGB trên laptop quan sát người thao tác, sau đó cho tay phải và kẹp của OpenArm 2.0 Pedestal gắp và đặt hộp trong MuJoCo. Tay trái giữ ở tư thế ban đầu. Dữ liệu thu được sẽ phục vụ nghiên cứu mô hình kết hợp hình ảnh, ngôn ngữ và hành động (*Vision-Language-Action*, VLA).
 
-**Hiện có thể chạy** gắp–đặt bằng kịch bản, điều khiển bằng tín hiệu tay giả lập và ghi ảnh RGB đồng bộ với trạng thái, lệnh robot. Cả ba chạy trong MuJoCo trên laptop Intel Iris Xe, không cần D415 hay CUDA.
+Video đặt sơ đồ 21 điểm bàn tay cạnh chuyển động của robot, sau đó so sánh hai mức Motion Scale và kết quả phát lại 19 lượt gắp–đặt.
 
-> **Chỉ mô phỏng.** Chưa ghép webcam với điều khiển robot. Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
+> **Chỉ mô phỏng.** Dự án không kết nối CAN, khởi chạy driver động cơ hoặc gửi lệnh tới robot thật.
 
 [Tiến độ](docs/openarm/STATUS.md) · [Kế hoạch 4 tuần](docs/openarm/ROADMAP.md) · [Báo cáo nghiên cứu](docs/openarm/REPORT.md) · [Quy ước kỹ thuật](docs/openarm/CONTRACT.md)
 

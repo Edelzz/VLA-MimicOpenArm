@@ -2,13 +2,15 @@
 
 [Tiếng Việt](README.md) · **English**
 
+**[Watch the demo](https://raw.githubusercontent.com/Edelzz/VLA-MimicOpenArm/main/results/demo/VLA-MimicOpenArm.mp4)** · Vietnamese captions · 2 min 30 sec · Full HD
+
 **OpenArm Camera Mimic** is an independent research project by Nguyễn Văn Nhất. It explores how hand movements can guide a simulated robot and provide demonstrations for imitation learning.
 
 The goal is to track an operator’s hand with a laptop RGB webcam and use the right arm and gripper of an OpenArm 2.0 Pedestal to pick up and place a cube in MuJoCo. The left arm stays at its home position. The demonstrations will support future research on vision-language-action (VLA) models.
 
-**Available now** · Run scripted pick-and-place, drive the arm with synthetic hand motion, and record RGB images alongside robot states and commands. All three run in MuJoCo on an Intel Iris Xe laptop without a D415 or CUDA.
+The video shows 21 hand landmarks alongside the robot’s movements, compares two motion scales, and presents replay results for 19 pick-and-place attempts.
 
-> **Simulation only.** Webcam-to-robot control is pending. The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
+> **Simulation only.** The project does not connect to CAN, start motor drivers, or send commands to physical hardware.
 
 Project documents in Vietnamese · [Status](docs/openarm/STATUS.md) · [Four-week roadmap](docs/openarm/ROADMAP.md) · [Research report](docs/openarm/REPORT.md) · [Interface specifications](docs/openarm/CONTRACT.md)
 
