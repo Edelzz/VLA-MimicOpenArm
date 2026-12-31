@@ -1,5 +1,17 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 31/12/2026
 
+## Day 18 · Hoàn thành 3/3 · Đủ 10 demo bàn giao
+
+Từ gốc repo chạy `.venv/bin/python tools/collect.py --status` và `.venv/bin/python tools/diagnose_trials.py --inventory`. Đợt chính scale 0,7 có 10 lượt, 10 thành công và 10 episode đã lưu tại `results/day16/scale07/official/`. Đã đối chiếu mã lượt, seed, nhãn, 321.679 state, 321.669 action và 3.232 ảnh. Đợt đối chiếu scale 0,5 có 9 lượt, 3 thành công và 9 episode tại `results/day16/official/`, giữ cả 6 lần hỏng. Dùng cặp trial_id và episode_id vì mỗi thư mục dùng ID 0.
+
+Dừng vì đủ 10 lượt thành công trước mốc 20, không có seed tiếp theo. Bộ dữ liệu Day 16 dùng webcam RGB mediapipe_plane, X mục tiêu cố định 0,320 m trên cả 10.325 mẫu ở scale 0,7. Bàn phím điều khiển X chỉ được bổ sung Day 17. Không có lượt thu kết hợp được xác nhận. Nhất đã đồng ý kiểm tra bộ webcam RGB Day 16.
+
+Chạy `OMP_NUM_THREADS=1 .venv/bin/python tools/day18.py --replay` để kiểm tra từ đầu hoặc dùng `--readback` để đọc lại bản gộp. Cả 10 lượt trial-s07-16001 đến trial-s07-16010 qua validator và replay bằng action từ reset. Nhãn gốc và replay đều thành công. Sai lệch lớn nhất của độ nâng và vị trí cuối hộp đều 0 mm. Kết quả kiểm tra lưu riêng tại `results/day18/checks.json`, giữ nguyên dữ liệu gốc.
+
+Bản LeRobot tại `results/day18/lerobot/` có episode_index 0–9 theo thứ tự seed, 3.222 frame ở 10 FPS. Mỗi lượt bỏ một ảnh cuối vì bước kết thúc chỉ có observation, thiếu action tương ứng. Đã đối chiếu toàn bộ RGB MuJoCo 320×180, state, velocity, action, timestamp, sim_step, chỉ số frame và task với nguồn.
+
+[Bảng bàn giao theo episode](REPORT.md#bàn-giao-dữ-liệu-lerobot) ghi 10/10 lượt chính thành công (100%), 10/10 demo sẵn sàng bàn giao cục bộ. Đợt đối chiếu đạt 3/9 (33,3%). Nếu gộp hai đợt có 13/19 lượt thành công (68,4%), chưa đến ngưỡng xét dừng. Day 19 cần trình bày 2 lần nâng thiếu, 2 lần chưa nhả và 2 lần ngoài đích ở scale 0,5. Một người điều khiển, X cố định và thứ tự thử hai scale có thể ảnh hưởng kết quả. Chưa thể quy toàn bộ chênh lệch cho scale. Replay dùng action gốc 1 kHz, bản LeRobot 10 Hz đã kiểm tra bằng đọc lại.
+
 ## Day 17 · Hoàn thành 3/3 · Dừng thu ở 10/10 demo
 
 Đọc lại 10 lượt chính thức 16001–16010 ở scale 0,7. Cả 10 đạt, hợp lệ và replay đạt theo nhật ký Day 16. Đợt 0,5 giữ riêng 3/9. Giữ mục tiêu Day 16 là 10 demo thành công. Đã đủ 10/10, dừng thu, không có seed kế tiếp. Day 17 không thu thêm lượt nào. Nhật ký cấu hình mới `results/day16/scale07/preflight-day17.json` giữ nguyên 64 bố trí, điểm trung tính, ngưỡng pinch và tiêu chí chấm. Seed 16011 chỉ dùng để kiểm thử giả lập.

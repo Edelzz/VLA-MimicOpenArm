@@ -707,6 +707,25 @@ Cả 10 episode đều qua openarm-dataset-validate 0.4.0. Sau khi khôi phục 
 
 Trên toàn bộ các bước, sai số RMS của site điều khiển tay phải so với FK từ góc khớp đã lưu là 0,00001095 mm, lớn nhất 0,00003512 mm. Các số này đo khả năng tái hiện trong cùng cấu hình MuJoCo. Chúng không đo độ chính xác webcam hay khả năng thực hiện trên robot thật.
 
+#### Bàn giao dữ liệu LeRobot
+
+Mỗi thư mục gốc có một episode mang ID 0. Dùng cặp trial_id và episode_id để tra ngược từ chỉ số LeRobot. Trong hệ world của MuJoCo, X của tâm hộp và tâm đích đều bằng 320 mm. Bảng ghi Y sau khi hộp nằm yên trên bàn, độ nâng tối đa của đáy hộp và số frame đã đọc lại.
+
+| trial_id / episode_id | Y hộp (mm) | Y đích (mm) | Nâng (mm) | Gốc | Validator | Replay | LeRobot (index) | Frame | Lỗi |
+|---|---:|---:|---:|---|---|---|---|---:|---|
+| trial-s07-16001 / 0 | -145 | -290 | 93.51 | Đạt | Đạt | Đạt | Đọc đạt (0) | 311 | Không |
+| trial-s07-16002 / 0 | -150 | -295 | 85.30 | Đạt | Đạt | Đạt | Đọc đạt (1) | 354 | Không |
+| trial-s07-16003 / 0 | -155 | -300 | 90.46 | Đạt | Đạt | Đạt | Đọc đạt (2) | 343 | Không |
+| trial-s07-16004 / 0 | -160 | -305 | 92.27 | Đạt | Đạt | Đạt | Đọc đạt (3) | 342 | Không |
+| trial-s07-16005 / 0 | -165 | -310 | 113.51 | Đạt | Đạt | Đạt | Đọc đạt (4) | 323 | Không |
+| trial-s07-16006 / 0 | -170 | -315 | 112.25 | Đạt | Đạt | Đạt | Đọc đạt (5) | 359 | Không |
+| trial-s07-16007 / 0 | -175 | -320 | 101.14 | Đạt | Đạt | Đạt | Đọc đạt (6) | 312 | Không |
+| trial-s07-16008 / 0 | -180 | -325 | 102.48 | Đạt | Đạt | Đạt | Đọc đạt (7) | 239 | Không |
+| trial-s07-16009 / 0 | -145 | -295 | 112.09 | Đạt | Đạt | Đạt | Đọc đạt (8) | 362 | Không |
+| trial-s07-16010 / 0 | -150 | -300 | 131.06 | Đạt | Đạt | Đạt | Đọc đạt (9) | 277 | Không |
+
+Đợt chính đạt 10/10 lượt (100%) và đủ 10/10 demo bàn giao. LeRobot lưu 3.222 frame ở 10 FPS. Mỗi episode bỏ một ảnh cuối do thiếu action cùng bước. Đã đối chiếu từng frame với RGB MuJoCo, trạng thái, vận tốc, lệnh, thời gian mô phỏng và task gốc. Replay dùng action ở tần số vật lý của bản OpenArm gốc. Kết quả replay chưa chứng minh rằng dùng riêng action 10 Hz sẽ tái hiện được tiếp xúc.
+
 ### Phân tích sáu lượt hỏng ở scale 0,5
 
 Day 17 chạy lại validator và replay bằng action cho sáu lượt hỏng và một lượt đạt đối chứng ở scale 0,7 (16006). Cả bảy lượt đều hợp lệ và tái hiện đúng nhãn, mốc chấm, qpos và qvel ở độ chính xác lưu trữ. Sai lệch độ nâng tối đa và vị trí cuối của hộp bằng 0 mm. Bộ chấm chạy mỗi 1 ms. Dấu vết bổ sung lấy mẫu mỗi 10 ms, tại mốc nhả và bước cuối. Thời gian dưới đây tính theo đồng hồ mô phỏng.

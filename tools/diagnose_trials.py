@@ -43,10 +43,62 @@ def trace(folder, info):
     np.save(OUT / (folder.name + ".npy"), observer.rows)
 
 
+def inventory():
+    """Read-only reconciliation. Missing files do not erase an official attempt."""
+    from collections import Counter
+    import pyarrow.parquet as pq
+    import yaml
+
+    issues = []
+    for sub in ("official", "scale07/official"):
+        counts = Counter()
+        for folder in sorted((ROOT / "day16" / sub).glob("trial-*")):
+            try:
+                entry = json.loads((folder / "attempt.json").read_text())
+                if not entry["official"]:
+                    continue
+                counts["attempts"] += 1
+                counts["success"] += entry["success"] is True
+                eid = str(entry["episode_id"])
+                info = json.loads((folder / f"{eid}.json").read_text())
+                dataset = folder / "dataset"
+                episode, = yaml.safe_load((dataset / "metadata.yaml").read_text())["episodes"]
+                path = dataset / "episodes" / eid
+                if not (entry["trial_id"] == info["trial_id"] == folder.name
+                        and episode["id"] == info["episode_id"] == eid
+                        and entry["scene_seed"] == info["scene_seed"]
+                        and entry["success"] == info["success"] == episode["success"]
+                        and entry["status"] == "saved" and info["official"] and not info["pilot"]
+                        and entry["method"] == info["method"]):
+                    raise ValueError("Inconsistent journal or episode metadata")
+                obs, act = (pq.read_metadata(path / kind / "arms/right/state.parquet").num_rows
+                            for kind in ("obs", "action"))
+                rgb = sum(f.stat().st_size > 0 for f in (path / "cameras/scene").glob("*.jpeg"))
+                with np.load(folder / f"{eid}.npz", allow_pickle=False) as log:
+                    if not (act == info["final_step"] == len(log["ctrl64"]) == obs-1
+                            and rgb == info["images"] == len(log["rgb_step"]) > 0):
+                        raise ValueError("Inconsistent state, action or image counts")
+                events = info["hand_events"]
+                xs = [e[5] for e in events]
+                print(folder.name, eid, info["method"], info.get("input_mode", "unmarked"),
+                      "key events", len(info.get("depth_events", [])), "X range", min(xs), max(xs),
+                      "success", info["success"], "obs/action/rgb", obs, act, rgb)
+                counts.update(saved=1, obs=obs, action=act, rgb=rgb, hand_events=len(events))
+            except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+                issues.append(f"{folder.name}: {exc}")
+        print(sub, dict(counts))
+    if issues:
+        raise SystemExit("\n".join(issues))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay", type=Path, help="Validate, replay and trace one trial folder")
+    parser.add_argument("--inventory", action="store_true", help="Compare official journals to files on disk")
     args = parser.parse_args()
+    if args.inventory:
+        inventory()
+        return
     if args.replay:
         trace(args.replay, json.loads((args.replay / "0.json").read_text()))
         return
