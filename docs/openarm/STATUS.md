@@ -1,5 +1,26 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 31/12/2026
 
+## Day 19 · Bước 3/3 · Báo cáo và kiểm tra khả năng tái hiện
+
+Đối chiếu `.venv/bin/python tools/diagnose_trials.py --inventory`, từng `attempt.json`, `0.json`, `results/day14/<trial_id>/replay.json` và `results/day18/checks.json` với bảng Day 18. Mỗi lượt có episode_id 0. Tất cả 19 cặp mã và nhãn khớp.
+
+| Đợt | Gắp đạt | Validator | Replay khớp gốc | Đọc LeRobot | Trễ (ms) | Lệch XY (mm) |
+|---|---:|---:|---:|---:|---:|---:|
+| trial-16001…16009, scale 0,5 | 3/9 | 9/9 | 9/9 | Chưa kiểm tra | 53,68 | 25,02 |
+| trial-s07-16001…16010, scale 0,7 | 10/10 | 10/10 | 10/10 | 10/10 | 52,76 | 9,61 |
+
+Trễ là trung vị của các trung vị từng lượt từ đọc ảnh đến áp action cho TRACK/LIMIT. Lệch XY là trung vị khoảng cách tâm hộp cuối tới tâm đích trên mọi lượt của từng đợt. Sai khác replay về độ nâng tối đa và tâm hộp cuối đều 0 mm. Chưa đo độ trễ từ lúc cảm biến phơi sáng hay sai số XYZ thực của tay.
+
+Hai đợt chính thức đạt 13/19 (68,42%). Dừng khi đợt 0,7 đủ 10/10 demo bàn giao, trước mốc xét 20 lượt. Cấu hình hiện tại hỗ trợ webcam RGB tích hợp + bàn phím. Dữ liệu chính thức dùng webcam trên YZ, X cố định 0,320 m. Chưa có bằng chứng gắp bằng phím tiến/lùi.
+
+[Báo cáo thực nghiệm](VLA-MimicOpenArm.pdf) gồm 4 trang A4. Mở bằng `xdg-open docs/openarm/VLA-MimicOpenArm.pdf`. Minh họa trial-s07-16001, frame 216 ở bước 21.600 và ca lỗi trial-16003. Đã kiểm tra số trang, bố cục và trích xuất chữ tiếng Việt.
+
+Hai README đã có lệnh, phím và nguồn giấy phép. Từ bản mã Git `6f6c7d4` trong thư mục trống, dùng venv Python 3.12 riêng, pip check đạt, 34/34 unit test đạt sau khi bổ sung pyrealsense2 cho hai test giả lập. Đã chạy `--check-stream`, `--check-pick` và ghi baseline bằng EGL. Tải trực tuyến bị gián đoạn. Ba wheel PyTorch CPU tải lại khớp SHA256, các gói còn lại được đóng gói từ bản cục bộ có kiểm tra RECORD. Chưa xác nhận cài hoàn toàn từ Internet.
+
+Chạy khối [ghi và phát lại trong README](../../README.md#ghi-và-phát-lại-một-episode). Bản ghi kịch bản mới và lượt webcam có sẵn `results/day16/scale07/official/trial-s07-16001` đều qua validator, replay thành công với sai lệch độ nâng và vị trí cuối 0 mm. LeRobot đọc khớp lần lượt 127 và 311 frame. Chọn lượt webcam này để demo, dùng `.venv/bin/python tools/openarm/replay_episode.py results/day16/scale07/official/trial-s07-16001 --viewer` trên Ubuntu có màn hình. Không đưa episode vào Git.
+
+Day 20 cần chạy thử viewer và webcam trên desktop, xác minh phím X nếu có buổi thu riêng, kiểm tra lại cài đặt online và đóng gói bàn giao. Phiên này chỉ chạy headless, không thu người thật.
+
 ## Day 18 · Hoàn thành 3/3 · Đủ 10 demo bàn giao
 
 Từ gốc repo chạy `.venv/bin/python tools/collect.py --status` và `.venv/bin/python tools/diagnose_trials.py --inventory`. Đợt chính scale 0,7 có 10 lượt, 10 thành công và 10 episode đã lưu tại `results/day16/scale07/official/`. Đã đối chiếu mã lượt, seed, nhãn, 321.679 state, 321.669 action và 3.232 ảnh. Đợt đối chiếu scale 0,5 có 9 lượt, 3 thành công và 9 episode tại `results/day16/official/`, giữ cả 6 lần hỏng. Dùng cặp trial_id và episode_id vì mỗi thư mục dùng ID 0.

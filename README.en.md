@@ -4,6 +4,8 @@
 
 **OpenArm Camera Mimic** is an independent research project by Nguyễn Văn Nhất. An operator uses a laptop webcam to guide the right arm of an OpenArm 2.0 V2 Pedestal through a pick-and-place task in MuJoCo. The system records simulated images, joint states, and control commands for imitation learning.
 
+**[Experimental report · 4-page PDF in Vietnamese](docs/openarm/VLA-MimicOpenArm.pdf)**
+
 ## Hand control demo
 
 Pinch your thumb and index finger to close the gripper, raise your hand to lift the cube, then release the pinch over the green target. The left panel shows 21 hand landmarks tracked by MediaPipe. The right panel shows how the simulated arm responds during the same take.
@@ -32,9 +34,9 @@ The examples use the development machine’s checkout path. Adjust it to match y
 
 ```bash
 cd ~/Projects/VLA-MimicOpenArm
-sudo apt install python3.12-venv libgl1 libegl1
+sudo apt install python3.12-venv libgl1 libegl1 ffmpeg fonts-dejavu-core
 python3.12 -m venv .venv
-.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0
+.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0 pyarrow==21.0.0 openarm-dataset==0.4.0
 .venv/bin/python -m pip check
 ```
 
@@ -55,7 +57,7 @@ Replace `--pick` with a mode from the [simulation script](tools/openarm/view_ped
 | `--mimic` | `--check-mimic` | Synthetic hand motion drives the arm. The orange arrow marks the target and the cyan ring marks the jaw midpoint. |
 | `--waypoints` | `--check-waypoints` | Keys 1–5 test individual open-gripper poses. Press 0 to reset. |
 
-**Results on one fixed layout.** The script passed both scored runs. The cube cleared the table by 114.28 mm at the end of the lift. After release the entire cube was inside the goal with 28.58 mm to spare at the nearest edge. These trials are excluded from the 20 hand-guided demonstrations.
+**Results on one fixed layout.** The script passed both scored runs. The cube cleared the table by 114.28 mm at the end of the lift. After release the entire cube was inside the goal with 28.58 mm to spare at the nearest edge. These trials are excluded from the 10 hand-guided demonstrations.
 
 ### Record and inspect synthetic data
 
@@ -101,6 +103,8 @@ cd ~/Projects/VLA-MimicOpenArm
 
 ```bash
 cd ~/Projects/VLA-MimicOpenArm
+# Two synthetic RGB-D tests require the SDK. No RealSense device is needed.
+.venv/bin/python -m pip install opencv-python-headless==4.14.0.94 pyrealsense2==2.59.2.11152
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python tools/openarm/view_pedestal.py --check-stream
 .venv/bin/python tools/openarm/view_pedestal.py --check-pick
@@ -108,24 +112,67 @@ cd ~/Projects/VLA-MimicOpenArm
 
 Look for `OK`, `PASS 9 synthetic commands` and `PASS scripted baseline`. If the Viewer fails to open, use these commands to test physics separately. RGB recording still requires working EGL support.
 
-## Architecture and remaining work
+## Record and replay one episode
+
+Ubuntu 24.04 x86_64, Python 3.12.3, CPU. Position-controlled model `.venv/share/openarm_mujoco/v2/pedestal/pedestal.xml` (OpenArm 2.0 V2 Pedestal). Run from the repository root in one Bash session after setup above. Git excludes private episodes. Generate a scripted trial without a webcam. RGB rendering requires working EGL.
+
+```bash
+OMP_NUM_THREADS=1 MUJOCO_GL=egl .venv/bin/python tools/openarm/record_episode.py --scenario baseline &&
+  T=$(ls -dt results/day13/scripted-baseline-* | head -1)
+echo "$T"
+```
+
+Check the printed path against the successful recording log. If you already have the report data, uncomment the line below to select that trial instead of recording. Preserve the folder name, including `dataset/`, `0.json` and `0.npz`.
+
+```bash
+# T=results/day16/scale07/official/trial-s07-16001
+```
+
+With either value of `T`, validate the format and reset, then replay actions at 1 kHz. Append `--viewer` to the replay command on a desktop.
+
+```bash
+.venv/bin/python tools/openarm/record_episode.py --validate "$T"
+.venv/bin/python tools/openarm/replay_episode.py "$T"
+```
+
+### LeRobot 0.7.1 · CPU
+
+```bash
+.venv/bin/python -m pip install --timeout 120 -r tools/openarm/requirements-day01.txt
+.venv/bin/python -m pip check
+OMP_NUM_THREADS=1 .venv/bin/python tools/openarm/convert_episode.py "$T"
+```
+
+The last command creates or reopens `results/day14/<trial_id>/lerobot/` with the SDK, checks every frame against the source and writes `comparison.png` alongside it. Trial 16001 at scale 0.7 yields `PASS reset`, `cube_error_mm = lift_error_mm = 0`, `311 frames, 10 FPS`, `PASS all frames`. With the original trials, checks.json and merged Day 18 export available, check all ten episodes with `OMP_NUM_THREADS=1 .venv/bin/python tools/day18.py --readback`.
+
+### Test the webcam on Ubuntu
+
+Install the webcam dependencies above. Show an 8 × 5 square checkerboard from different angles, then follow the open/pinch prompts. Skip calibration if this camera already has valid settings.
+
+```bash
+.venv/bin/python tools/openarm/vision.py --source webcam --calibrate --seconds 120
+.venv/bin/python tools/openarm/vision.py --source webcam --pinch --seconds 90
+.venv/bin/python tools/openarm/record_episode.py --webcam-neutral
+```
+
+The pilot uses `results/day06/webcam0.npz` and `results/day09/pinch.json`. Start with an open hand. Move horizontally and vertically for Y/Z, pinch to close, separate to open. Q exits from the webcam window. Only the official collector `tools/collect.py` accepts ↑/↓ in the viewer to change X by ±5 mm per press. It depends on the Day 17 personal configuration. The pilot keeps X fixed like the ten original demos.
+
+## Architecture
 
 ```mermaid
 flowchart TD
     H["Synthetic hand motion"] -->|HandCommand| M
-    D["RGB webcam"] -.-> T["Track the hand and detect pinching"]
-    T -. HandCommand .-> M["Map coordinates and enforce workspace limits"]
+    D["RGB webcam"] --> T["Track the hand and detect pinching"]
+    T -->|HandCommand| M["Map coordinates and enforce workspace limits"]
     M --> K["Inverse kinematics · Compute joint angles"]
     K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
     S -->|RobotSample| R["Record simulated images, states, actions, and timestamps"]
-    R -.-> O["OpenArm Dataset"]
-    O -.-> V["Validate the format and convert to LeRobot"]
-    O -.-> P["Replay actions in MuJoCo and compare outcomes"]
+    R --> O["OpenArm Dataset"]
+    O --> V["Validate the format and convert to LeRobot"]
+    O --> P["Replay actions in MuJoCo and compare outcomes"]
 ```
 
-The webcam observes the hand. A D415 is an optional future extension. MuJoCo renders the robot’s visual observations. The [interface specifications](docs/openarm/CONTRACT.md) describe both messages, how to handle tracking loss, and how to synchronize timestamps.
-
-Dashed links show pending integration. The next tasks are MediaPipe versus AprilTag tracking, calibration and pinch detection. The local NumPy file tests synchronization. OpenArm Dataset export, replay and LeRobot conversion are pending.
+The webcam tracks the hand. MuJoCo renders the robot RGB observations. [Contract](docs/openarm/CONTRACT.md) · [Results](docs/openarm/REPORT.md)
 
 ## Optional · Explore the OpenArm Cell LeRobot dataset
 
@@ -232,3 +279,9 @@ Record people only with their consent. Keep datasets, private images, tokens, an
 - [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) provides the official model used in the simulation.
 - [LeRobot Dataset v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) describes the metadata, table, and video formats.
 - [OpenArm 2 Cell](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot) is the sample dataset from Enactic, licensed under Apache-2.0.
+
+### Key components and licenses
+
+- Apache-2.0 · [MuJoCo](https://github.com/google-deepmind/mujoco), [OpenArm V2 Pedestal](https://github.com/enactic/openarm_mujoco), [OpenArm Dataset](https://github.com/enactic/openarm_dataset), [LeRobot](https://github.com/huggingface/lerobot), [Apache Arrow](https://arrow.apache.org/), [OpenCV](https://github.com/opencv/opencv), [RealSense SDK](https://github.com/realsenseai/librealsense), [MediaPipe](https://github.com/google-ai-edge/mediapipe).
+- BSD-3-Clause · [PyTorch](https://github.com/pytorch/pytorch), [NumPy](https://github.com/numpy/numpy). MIT-CMU · [Pillow](https://github.com/python-pillow/Pillow).
+- [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) · Download the weights separately under the provider’s terms. The Cell dataset license covers the reference data only. Personal demos are excluded from Git.

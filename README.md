@@ -4,6 +4,8 @@
 
 **OpenArm Camera Mimic** là dự án nghiên cứu cá nhân của Nguyễn Văn Nhất. Người điều khiển dùng webcam laptop để dẫn tay phải của OpenArm 2.0 V2 Pedestal gắp và đặt hộp trong MuJoCo. Dự án ghi lại hình ảnh mô phỏng, trạng thái khớp và lệnh điều khiển để tạo dữ liệu cho học bắt chước (*Imitation Learning*).
 
+**[Báo cáo thực nghiệm · PDF 4 trang](docs/openarm/VLA-MimicOpenArm.pdf)**
+
 ## Demo điều khiển bằng bàn tay
 
 Chụm ngón cái và ngón trỏ để đóng kẹp, nâng tay để nhấc hộp rồi mở ngón để thả vào vùng xanh. Bên trái là 21 điểm bàn tay do MediaPipe theo dõi. Bên phải là phản hồi của robot trong cùng lượt quay.
@@ -32,9 +34,9 @@ Các ví dụ dùng đường dẫn trên máy phát triển. Thay bằng đư�
 
 ```bash
 cd ~/Projects/VLA-MimicOpenArm
-sudo apt install python3.12-venv libgl1 libegl1
+sudo apt install python3.12-venv libgl1 libegl1 ffmpeg fonts-dejavu-core
 python3.12 -m venv .venv
-.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0
+.venv/bin/python -m pip install mujoco==4.2.0 openarm-mujoco==3.1.0 numpy==2.2.6 pillow==13.0.0 pyarrow==21.0.0 openarm-dataset==0.4.0
 .venv/bin/python -m pip check
 ```
 
@@ -55,7 +57,7 @@ Thay `--pick` bằng chế độ cần xem trong [script mô phỏng](tools/open
 | `--mimic` | `--check-mimic` | Tay đi theo tín hiệu giả lập. Mũi tên cam chỉ đích, vòng xanh đánh dấu trung điểm hai má kẹp. |
 | `--waypoints` | `--check-waypoints` | Phím 1–5 thử riêng từng tư thế với kẹp mở. Phím 0 đặt lại cảnh. |
 
-**Kết quả trên một bố trí cố định.** Kịch bản đạt 2/2 lượt chấm. Cuối pha nâng, đáy hộp cách bàn 114,28 mm. Sau khi nhả, hộp nằm trọn trong đích, cách biên gần nhất 28,58 mm. Hai lượt này không tính vào 20 demo do người điều khiển.
+**Kết quả trên một bố trí cố định.** Kịch bản đạt 2/2 lượt chấm. Cuối pha nâng, đáy hộp cách bàn 114,28 mm. Sau khi nhả, hộp nằm trọn trong đích, cách biên gần nhất 28,58 mm. Hai lượt này không tính vào 10 demo do người điều khiển.
 
 ### Ghi và kiểm tra một đoạn dữ liệu giả lập
 
@@ -101,6 +103,8 @@ cd ~/Projects/VLA-MimicOpenArm
 
 ```bash
 cd ~/Projects/VLA-MimicOpenArm
+# Hai test RGB-D giả lập cần SDK, không cần camera RealSense.
+.venv/bin/python -m pip install opencv-python-headless==4.14.0.94 pyrealsense2==2.59.2.11152
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python tools/openarm/view_pedestal.py --check-stream
 .venv/bin/python tools/openarm/view_pedestal.py --check-pick
@@ -108,24 +112,67 @@ cd ~/Projects/VLA-MimicOpenArm
 
 Kết quả mong đợi gồm `OK`, `PASS 9 synthetic commands` và `PASS scripted baseline`. Nếu Viewer không mở, dùng các lệnh trên để kiểm tra vật lý riêng. Ghi RGB vẫn cần EGL hoạt động.
 
-## Kiến trúc và phần còn thiếu
+## Ghi và phát lại một episode
+
+Ubuntu 24.04 x86_64, Python 3.12.3, CPU. Model điều khiển vị trí `.venv/share/openarm_mujoco/v2/pedestal/pedestal.xml` (OpenArm 2.0 V2 Pedestal). Chạy từ gốc repo trong cùng một Bash sau khi cài môi trường ở trên. Bản Git không chứa episode riêng tư. Tạo một lượt bằng kịch bản, không cần webcam. EGL cần hoạt động để ghi ảnh.
+
+```bash
+OMP_NUM_THREADS=1 MUJOCO_GL=egl .venv/bin/python tools/openarm/record_episode.py --scenario baseline &&
+  T=$(ls -dt results/day13/scripted-baseline-* | head -1)
+echo "$T"
+```
+
+Đối chiếu đường dẫn vừa in với log ghi thành công. Nếu đã có dữ liệu của báo cáo, bỏ dấu # ở dòng dưới để chọn lượt đã có thay vì ghi mới. Giữ nguyên tên thư mục, gồm `dataset/`, `0.json` và `0.npz`.
+
+```bash
+# T=results/day16/scale07/official/trial-s07-16001
+```
+
+Với một trong hai giá trị `T`, kiểm tra định dạng, reset và replay bằng action ở 1 kHz. Thêm `--viewer` vào cuối lệnh replay để quan sát trên desktop.
+
+```bash
+.venv/bin/python tools/openarm/record_episode.py --validate "$T"
+.venv/bin/python tools/openarm/replay_episode.py "$T"
+```
+
+### LeRobot 0.7.1 · CPU
+
+```bash
+.venv/bin/python -m pip install --timeout 120 -r tools/openarm/requirements-day01.txt
+.venv/bin/python -m pip check
+OMP_NUM_THREADS=1 .venv/bin/python tools/openarm/convert_episode.py "$T"
+```
+
+Lệnh cuối tạo hoặc mở lại `results/day14/<trial_id>/lerobot/` bằng SDK, so từng frame với bản gốc và xuất `comparison.png` bên cạnh thư mục. Lượt 16001 ở scale 0,7 cho `PASS reset`, `cube_error_mm = lift_error_mm = 0`, `311 frames, 10 FPS`, `PASS all frames`. Nếu đã có đủ dữ liệu nguồn, checks.json và bản gộp Day 18, kiểm tra lại 10 episode bằng `OMP_NUM_THREADS=1 .venv/bin/python tools/day18.py --readback`.
+
+### Thử webcam trên Ubuntu
+
+Cài phần webcam phía trên. Dùng bảng caro 8 × 5 ô ở nhiều góc, sau đó làm theo hướng dẫn mở và chụm ngón. Chỉ hiệu chuẩn trên máy mới, giữ bản hiệu chuẩn đang dùng nếu đã có.
+
+```bash
+.venv/bin/python tools/openarm/vision.py --source webcam --calibrate --seconds 120
+.venv/bin/python tools/openarm/vision.py --source webcam --pinch --seconds 90
+.venv/bin/python tools/openarm/record_episode.py --webcam-neutral
+```
+
+Lượt thử dùng `results/day06/webcam0.npz` và `results/day09/pinch.json`. Đặt mốc khi mở tay. Di tay ngang và lên/xuống để đổi Y/Z, chụm để đóng, tách để mở. Q tại cửa sổ webcam kết thúc. Chỉ bộ thu chính thức `tools/collect.py` nhận ↑/↓ trong viewer để thay đổi X ±5 mm mỗi lần. Bộ thu này gắn với cấu hình cá nhân Day 17. Lượt thử trên giữ X cố định như 10 demo gốc.
+
+## Kiến trúc
 
 ```mermaid
 flowchart TD
     H["Tín hiệu tay giả lập"] -->|HandCommand| M
-    D["Webcam RGB"] -.-> T["Theo dõi bàn tay và nhận diện chụm ngón"]
-    T -. HandCommand .-> M["Ánh xạ tọa độ và giới hạn vùng với tới"]
+    D["Webcam RGB"] --> T["Theo dõi bàn tay và nhận diện chụm ngón"]
+    T -->|HandCommand| M["Ánh xạ tọa độ và giới hạn vùng với tới"]
     M --> K["Động học nghịch · Tính góc khớp"]
     K --> S["MuJoCo · OpenArm 2.0 Pedestal"]
     S -->|RobotSample| R["Ghi ảnh mô phỏng, trạng thái, lệnh và thời gian"]
-    R -.-> O["OpenArm Dataset"]
-    O -.-> V["Kiểm tra định dạng và chuyển sang LeRobot"]
-    O -.-> P["Phát lại lệnh trong MuJoCo và so sánh kết quả"]
+    R --> O["OpenArm Dataset"]
+    O --> V["Kiểm tra định dạng và chuyển sang LeRobot"]
+    O --> P["Phát lại lệnh trong MuJoCo và so sánh kết quả"]
 ```
 
-Webcam là nguồn ảnh bàn tay. D415 là hướng mở rộng khi có thiết bị. Ảnh quan sát của robot sẽ được tạo trong MuJoCo. [Quy ước kỹ thuật](docs/openarm/CONTRACT.md) mô tả hai giao diện dữ liệu, cách xử lý mất dấu và cách đồng bộ thời gian.
-
-Đường nét đứt là phần chưa tích hợp. Cần so sánh MediaPipe với AprilTag, hiệu chuẩn tọa độ và nhận diện chụm ngón. File NumPy hiện tại dùng để kiểm tra đồng bộ. Quy trình OpenArm Dataset, replay và chuyển LeRobot vẫn đang chờ triển khai.
+Webcam quan sát tay người. MuJoCo tạo ảnh RGB của robot. [Contract](docs/openarm/CONTRACT.md) · [Results](docs/openarm/REPORT.md)
 
 ## Tùy chọn · Khảo sát dữ liệu LeRobot trên OpenArm Cell
 
@@ -232,3 +279,9 @@ Chỉ ghi hình người đã đồng ý. Giữ dữ liệu, ảnh riêng tư, t
 - [OpenArm MuJoCo](https://github.com/enactic/openarm_mujoco) cung cấp mô hình robot chính thức dùng trong mô phỏng.
 - [LeRobot Dataset v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) mô tả cấu trúc metadata, bảng dữ liệu và video.
 - [OpenArm 2 Cell](https://huggingface.co/datasets/enactic/openarm-2-cell-pick_up_cube_mujoco-lerobot) là nguồn dữ liệu mẫu của Enactic, theo giấy phép Apache-2.0.
+
+### Nguồn và giấy phép thành phần chính
+
+- Apache-2.0 · [MuJoCo](https://github.com/google-deepmind/mujoco), [OpenArm V2 Pedestal](https://github.com/enactic/openarm_mujoco), [OpenArm Dataset](https://github.com/enactic/openarm_dataset), [LeRobot](https://github.com/huggingface/lerobot), [Apache Arrow](https://arrow.apache.org/), [OpenCV](https://github.com/opencv/opencv), [RealSense SDK](https://github.com/realsenseai/librealsense), [MediaPipe](https://github.com/google-ai-edge/mediapipe).
+- BSD-3-Clause · [PyTorch](https://github.com/pytorch/pytorch), [NumPy](https://github.com/numpy/numpy). MIT-CMU · [Pillow](https://github.com/python-pillow/Pillow).
+- [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) · Tải trọng số riêng theo điều khoản của nhà cung cấp. Giấy phép dữ liệu Cell chỉ áp dụng cho bộ tham khảo, không cấp quyền phân phối các demo cá nhân.
