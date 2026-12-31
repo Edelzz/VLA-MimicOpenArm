@@ -1,5 +1,49 @@
 # Tiến độ cá nhân · Nguyễn Văn Nhất · 31/12/2026
 
+## Day 20 · Hoàn thành 3/3 · Hồ sơ bàn giao cục bộ
+
+Đối chiếu inventory với PDF và checks.json. Hai đợt đạt 3/9 và 10/10, tổng 13/19 (68,42%). Đủ 10/10 demo bàn giao, 3.222 frame. Đã chạy headless các lệnh README kiểm tra home, gripper, gắp và ghi baseline mới (12.620 action, 128 ảnh), ngoài thống kê chính thức. 35/35 test đạt. Ubuntu nhận video0 và video1.
+
+Dự phòng `trial-s07-16001` (episode 0). Đã chạy validator, reset 260 giá trị, replay thành công, độ nâng và tâm cuối lệch 0 mm, LeRobot khớp 311 frame. Khi trình bày ghi rõ đây là phát lại action từ lượt webcam X cố định. Lệnh có cửa sổ ở mục Day 19.
+
+Lệnh mới `.venv/bin/python tools/collect.py --rehearsal` dùng cấu hình cá nhân Day 17, scale 0,7, seed 16001, tối đa 60 s, thư mục riêng `results/day20/rehearsal-*/`. Đã kiểm tra reset, cờ pilot và phím giả lập.
+
+Đã chạy webcam và replay với viewer cho `T=results/day20/rehearsal-1798702554207109988`. 501 mẫu TRACK, không có sự kiện ↑/↓ nên chưa xác minh phím trực tiếp. Lượt thử đạt, nằm ngoài 19 lượt chính thức. Đã chạy `OMP_NUM_THREADS=1 .venv/bin/python tools/openarm/convert_episode.py "$T"` và `.venv/bin/python tools/openarm/replay_episode.py "$T" --viewer`. Validator đạt, 294 frame LeRobot ở 10 FPS khớp nguồn, nhãn trong conversion.json. Replay 29.357 action cho độ nâng 85,01 mm, ổn định 2 s, lệch tâm cuối và độ nâng 0 mm. Kết quả ở `results/day14/rehearsal-1798702554207109988/`. Nhất đã xác nhận thấy chuyển động replay trong Viewer. Chưa bấm giờ toàn bài nói 10 phút.
+
+### Hồ sơ và phạm vi kiểm chứng
+
+[README tiếng Việt](../../README.md) · [English](../../README.en.md) · [PDF 4 trang](VLA-MimicOpenArm.pdf) · [Video 150 giây](../../results/demo/VLA-MimicOpenArm.mp4) · [Bảng bàn giao](REPORT.md#bàn-giao-dữ-liệu-lerobot). Hai README ghi nguồn và giấy phép thành phần chính. Repo chưa có LICENSE riêng cho mã dự án. Đã chạy lại 35/35 test. Day 19 đã thử trên venv riêng có dùng gói cục bộ, chưa xác nhận cài hoàn toàn từ Internet.
+
+| Dữ liệu giữ trên máy | Đường dẫn từ gốc repo |
+|---|---|
+| OpenArm gốc, scale 0,7 và 0,5 | `results/day16/scale07/official/` và `results/day16/official/` |
+| Theo từng trial_id, episode_id 0 | `attempt.json`, `0.json`, `0.npz`, `dataset/`, `verification.log` trong thư mục lượt |
+| Validator 19/19, replay khớp 19/19, trong đó 13 lượt gắp đạt | `results/day14/<trial_id>/replay.json` và `trajectory.csv` cùng thư mục |
+| 10 demo scale 0,7 | `results/day18/lerobot/`, `results/day18/checks.json`, `results/day18/logs/`, `results/day18/readback.log` |
+| Lượt thử tách riêng | `results/day20/rehearsal-1798702554207109988/` |
+
+Sáu lượt hỏng ở scale 0,5 đều được giữ lại. [Phân tích theo pha](REPORT.md#phân-tích-sáu-lượt-hỏng-ở-scale-05).
+
+| Lý do | trial_id |
+|---|---|
+| Nâng chưa đủ | trial-16001, trial-16003 |
+| Chưa nhả | trial-16005, trial-16009 |
+| Ngoài vùng đích | trial-16006, trial-16007 |
+
+**Lệnh trình diễn trên laptop đã cấu hình.** Chạy từng phần từ gốc repo. Lệnh đầu tạo lượt tổng duyệt mới. Các lệnh còn lại dùng episode dự phòng, có thể chạy độc lập khi webcam lỗi. Khi đó cần giới thiệu đây là replay của lượt đã thu.
+
+```bash
+.venv/bin/python tools/collect.py --rehearsal
+
+T=results/day16/scale07/official/trial-s07-16001
+.venv/bin/python tools/openarm/record_episode.py --validate "$T"
+OMP_NUM_THREADS=1 .venv/bin/python tools/openarm/convert_episode.py "$T"
+xdg-open results/day14/trial-s07-16001/comparison.png
+.venv/bin/python tools/openarm/replay_episode.py "$T" --viewer
+```
+
+**Quyền riêng tư.** Git không theo dõi các thư mục dữ liệu trên. Kiểm tra 4 trang PDF, hai PNG, 88 khung GIF và mẫu 1 khung/giây của MP4 (150/3.000 khung, không có luồng âm thanh). Không thấy hình người thật trong các khung đã xem. Chưa kiểm từng khung MP4. Giữ dữ liệu hiệu chuẩn, tín hiệu bàn tay, episode và log cá nhân ngoài Git. Chưa gửi dữ liệu ra ngoài.
+
 ## Day 19 · Bước 3/3 · Báo cáo và kiểm tra khả năng tái hiện
 
 Đối chiếu `.venv/bin/python tools/diagnose_trials.py --inventory`, từng `attempt.json`, `0.json`, `results/day14/<trial_id>/replay.json` và `results/day18/checks.json` với bảng Day 18. Mỗi lượt có episode_id 0. Tất cả 19 cặp mã và nhãn khớp.

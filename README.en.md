@@ -157,6 +157,14 @@ Install the webcam dependencies above. Show an 8 × 5 square checkerboard from d
 
 The pilot uses `results/day06/webcam0.npz` and `results/day09/pinch.json`. Start with an open hand. Move horizontally and vertically for Y/Z, pinch to close, separate to open. Q exits from the webcam window. Only the official collector `tools/collect.py` accepts ↑/↓ in the viewer to change X by ±5 mm per press. It depends on the Day 17 personal configuration. The pilot keeps X fixed like the ten original demos.
 
+### Webcam and keyboard rehearsal on the configured laptop
+
+Focus MuJoCo and press ↑ then ↓ during TRACK. Target X should go from 320 to 325 and back to 320 mm. Press Q in the webcam window to finish. Rerun to reset seed 16001. Each trial is saved under `results/day20/rehearsal-*/` outside the official count. Requires `results/day16/scale07/preflight-day17.json` and matching calibration.
+
+```bash
+.venv/bin/python tools/collect.py --rehearsal
+```
+
 ## Architecture
 
 ```mermaid

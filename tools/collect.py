@@ -1,4 +1,4 @@
-"""Record official webcam attempts on Ubuntu. One locked batch at a time."""
+"""Record webcam rehearsals or official attempts on Ubuntu. One locked batch at a time."""
 import argparse
 import fcntl
 import hashlib
@@ -68,12 +68,12 @@ def config():
     return log
 
 
-class Official(rec.Episode):
+class WebcamEpisode(rec.Episode):
     def begin(self, data):
         super().begin(data)
         row = self.entry
-        self.info.update(official=True, pilot=False, scene_seed=row["scene_seed"],
-                         commit=row["commit"], phase="official", motion_scale=row["motion_scale"],
+        self.info.update(official=row["official"], pilot=not row["official"], scene_seed=row["scene_seed"],
+                         commit=row["commit"], phase=row["phase"], motion_scale=row["motion_scale"],
                          input_mode=row["input_mode"], keyboard_step_m=sim.DEPTH_STEP_M,
                          depth_events=[])
         for key in ("cube", "goal"):
@@ -86,29 +86,32 @@ class Official(rec.Episode):
                                        self.entry["layout"]["settled"], atol=.0002, rtol=0)
 
 
-def attempt(seed, log):
+def attempt(seed, log, *, rehearsal=False):
     from mujoco import viewer
     model, data = sim.load_home(tabletop=True)
     layout = log["layouts_world_m"][seed-16001]
     if c.layout(seed) != {k: layout[k] for k in ("seed","cube","goal")}:
         raise RuntimeError("Unexpected layout")
     folder = BASE / f"trial-s07-{seed}"
+    if rehearsal:
+        folder = c.ROOT / "results/day20" / f"rehearsal-{time.time_ns()}"
     journal = folder/"attempt.json"
     row = dict(trial_id=folder.name, episode_id="0", scene_seed=seed, layout=layout, motion_scale=c.SCALE,
-               operator=log["operator"], method="mediapipe_plane", input_mode="webcam_keyboard", phase="official", official=True,
+               operator=log["operator"], method="mediapipe_plane", input_mode="webcam_keyboard",
+               phase="rehearsal" if rehearsal else "official", official=not rehearsal,
                commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=c.ROOT,text=True).strip(),
                preflight_sha256=hashlib.sha256(c.LOG.read_bytes()).hexdigest(),
                launcher_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                started_ns=time.time_ns(), status="started", success=False, failure_reason=None,
                valid=None, replay_ok=None, latency_ms=None, error_mm=None, notes="",
                path=str(folder.relative_to(c.ROOT)/"dataset/episodes/0"))
-    folder.mkdir()
+    folder.mkdir(parents=True)
     save(journal, row)
     print("START", folder.name, "cube", layout["cube"], "goal", layout["goal"], flush=True)
     try:
         c.reset(model, data, seed)
         with mujoco.Renderer(model, height=180, width=320) as renderer:
-            trial = Official(model, renderer, folder, scenario="webcam_neutral")
+            trial = WebcamEpisode(model, renderer, folder, scenario="webcam_neutral")
             trial.entry = row
             before = set(threading.enumerate())
             trial.depth_keys = sim.DepthKeys()
@@ -157,12 +160,19 @@ def attempt(seed, log):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, choices=range(1,6), default=1)
-    parser.add_argument("--status", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true")
+    mode.add_argument("--rehearsal", action="store_true", help="One unofficial webcam + keyboard trial at seed 16001")
     args = parser.parse_args()
     BASE.mkdir(parents=True, exist_ok=True)
     with (BASE/".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         log = config()
+        if args.rehearsal:
+            if args.count != 1:
+                parser.error("--rehearsal records exactly one trial")
+            attempt(16001, log, rehearsal=True)
+            return
         for i in range(args.count):
             n, wins, seed = counts(history())
             print(f"Scale {c.SCALE} | attempts {n} | successes {wins}/{c.TARGET} | next {seed}", flush=True)

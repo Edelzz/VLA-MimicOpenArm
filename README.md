@@ -157,6 +157,14 @@ Cài phần webcam phía trên. Dùng bảng caro 8 × 5 ô ở nhiều góc, sa
 
 Lượt thử dùng `results/day06/webcam0.npz` và `results/day09/pinch.json`. Đặt mốc khi mở tay. Di tay ngang và lên/xuống để đổi Y/Z, chụm để đóng, tách để mở. Q tại cửa sổ webcam kết thúc. Chỉ bộ thu chính thức `tools/collect.py` nhận ↑/↓ trong viewer để thay đổi X ±5 mm mỗi lần. Bộ thu này gắn với cấu hình cá nhân Day 17. Lượt thử trên giữ X cố định như 10 demo gốc.
 
+### Tổng duyệt webcam + bàn phím trên máy đã cấu hình
+
+Trên máy có cấu hình Day 17, chọn cửa sổ MuJoCo và thử ↑ rồi ↓ khi TRACK. X mục tiêu đi từ 320 tới 325 rồi về 320 mm. Q trong cửa sổ webcam kết thúc. Chạy lại lệnh để reset seed 16001. Mỗi lượt lưu riêng trong `results/day20/rehearsal-*/`, không cộng vào đợt chính thức. Cần `results/day16/scale07/preflight-day17.json` và hiệu chuẩn tương ứng.
+
+```bash
+.venv/bin/python tools/collect.py --rehearsal
+```
+
 ## Kiến trúc
 
 ```mermaid

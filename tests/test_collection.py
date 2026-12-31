@@ -102,3 +102,20 @@ class KeyboardTest(unittest.TestCase):
         with patch.object(sim, 'solve_xyz', return_value=(None, 100, 1.)):
             step(2.65, glfw.KEY_UP, 'IK_FAIL', .320)
         self.assertAlmostEqual(stream.mapping['gripper_reference_m'][0], .320)
+
+
+class RehearsalTest(unittest.TestCase):
+    def test_rehearsal_skips_official_history(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools import collect
+
+        with TemporaryDirectory() as tmp, patch.object(collect, "BASE", Path(tmp)), \
+                patch.object(collect, "config", return_value={}), \
+                patch.object(collect, "history") as history, \
+                patch.object(collect, "attempt") as attempt, \
+                patch("sys.argv", ["collect.py", "--rehearsal"]):
+            collect.main()
+            attempt.assert_called_once_with(16001, {}, rehearsal=True)
+            history.assert_not_called()
